@@ -221,7 +221,20 @@ async function callModel(
   messages: ChatMessage[],
   attempt = 0,
 ): Promise<{ raw: string; usage: Usage | null }> {
-  const maxAttempts = 4;
+  /**
+   * Two attempts, not four.
+   *
+   * The worst case is what matters in a Worker: 240s of wall clock per attempt,
+   * so four attempts is sixteen minutes for one call, and the pipeline handles
+   * two articles per invocation. A cron invocation that long is killed by the
+   * platform, the article is reclaimed, and the same sixteen minutes are spent
+   * again on the next pass — a loop that never publishes.
+   *
+   * Two attempts bounds a single call at eight minutes and still absorbs one
+   * transient failure. Anything longer is better served by the next cron pass
+   * than by holding the invocation open.
+   */
+  const maxAttempts = 2;
   try {
     const res = await fetch(`${config.baseUrl}/chat/completions`, {
       method: "POST",
@@ -230,12 +243,22 @@ async function callModel(
         model: config.model,
         messages,
         temperature: 0.3,
+        /**
+         * Qwen3.8 thinks by default and on translation that is pure cost: a
+         * one-sentence input measured 128 output tokens of which 117 were
+         * reasoning. The same input with this off returned 8 tokens and the
+         * same text. Not an OpenAI parameter, so it goes in the body.
+         */
+        enable_thinking: false,
         max_tokens: 16_000,
         response_format: { type: "json_object" },
         // Deliberately not set: streaming. See the note at the top of this file.
         stream: false,
       }),
-      signal: AbortSignal.timeout(240_000),
+      // Shorter than the 240s the archive harness uses. A long article on
+      // qwen3.8-flash finishes in well under two minutes; two minutes is the
+      // point at which a hung connection is more likely than a slow one.
+      signal: AbortSignal.timeout(150_000),
     });
 
     if (!res.ok) {
