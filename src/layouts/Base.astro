@@ -22,7 +22,7 @@ interface Props {
 
 const {
     title,
-    description = "Elite Dangerous 的 GalNet 新闻中文档案，收录 3301 年至今的全部文章，中英对照，可搜索、可按年月浏览。",
+    description = "Elite Dangerous 的 GalNet 新闻中文档案，收录 3301 年至今的全部文章，中英对照，可搜索、可按年月浏览，并提供公开 JSON API。",
     ogType = "website",
     noindex = false,
     image,
@@ -30,7 +30,15 @@ const {
 
 const siteName = "GalNet 中文档案";
 const fullTitle = title === siteName ? title : `${title} — ${siteName}`;
-const canonical = new URL(Astro.url.pathname, Astro.site);
+/**
+ * The canonical URL, with any trailing slash removed.
+ *
+ * The two Markdown pages prerender as `about/index.html`, so during prerender
+ * `Astro.url.pathname` is `/about/` while the deployed asset handling serves
+ * `/about` (html_handling: drop-trailing-slash). Emitting the slash form would
+ * point search engines at a URL that immediately redirects away from itself.
+ */
+const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), Astro.site);
 ---
 
 <!doctype html>

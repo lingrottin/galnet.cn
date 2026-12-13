@@ -21,6 +21,29 @@ export default defineConfig({
     observability: { enabled: true },
 
     /**
+     * `trailingSlash: "ignore"` in astro.config.mjs only governs the Astro
+     * router. The two Markdown pages prerender to `about/index.html` and
+     * `api/index.html`, and those are served as static assets before the Worker
+     * ever runs — so the default `auto-trailing-slash` redirected `/about` to
+     * `/about/` with a 307 that Astro could not influence.
+     *
+     * Dropping the slash keeps one canonical URL per page, matching the
+     * sitemap, the canonical tags and the RSS links.
+     */
+    assets: { htmlHandling: "drop-trailing-slash" },
+
+    /**
+     * Off explicitly.
+     *
+     * Cloudflare enables `<name>.<subdomain>.workers.dev` by default when a
+     * Worker has no `domains` or fetch triggers — which is exactly this Worker's
+     * situation, since it is served through a custom domain. Leaving it on would
+     * publish a second, unbranded URL for the whole archive, outside the
+     * canonical host the pages and the API are written against.
+     */
+    workersDev: false,
+
+    /**
      * The adapter exports only `fetch`, so the cron handler needs an entrypoint
      * that re-exports it and adds `scheduled` — see src/worker.ts.
      */
@@ -42,19 +65,31 @@ export default defineConfig({
         name: "galnet",
         // Local development uses the emulated D1 that `wrangler d1 execute
         // --local` writes to; the id is only needed for deploys.
-        id: process.env.GALNET_D1_ID || undefined,
+        // A public identifier, not a secret. Written literally rather than
+        // read from the environment: `cf deploy` does not load .env, and a
+        // missing id would point the deploy at a database that does not exist.
+        id: "1afa8cd5-1848-4f53-8a76-9d1ff7d9bd50",
       }),
       IMAGES: bindings.r2({
         name: "galnet-images",
       }),
+
+      // Pinned because the adapter provisions it automatically and a
+      // previous deploy already created it; without the id the next deploy
+      // tries to create a second namespace with the same title and fails.
+      SESSION: bindings.kv({ id: "fe74f04c240a412e82c63c8552fafd1e" }),
       /**
        * Qwen credentials. Declared as a secret so a deploy never inlines a key
        * into the bundle: the value is set with
        * `wrangler secret put QWEN_API_KEY`.
        */
       QWEN_API_KEY: bindings.secret(),
-      QWEN_BASE_URL: bindings.secret(),
-      TRANSLATE_MODEL: bindings.secret(),
+      // Plain variables, not secrets. Both have defaults in the code — the
+      // Beijing endpoint and qwen3.8-flash — so they are overrides rather than
+      // credentials, and declaring them as secrets made every deploy fail until
+      // optional values had been set.
+      QWEN_BASE_URL: bindings.text("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+      TRANSLATE_MODEL: bindings.text("qwen3.8-flash"),
 
       /**
        * The public API's rate limiter.
@@ -65,7 +100,9 @@ export default defineConfig({
        * src/lib/api/ratelimit.ts.
        */
       API_RATE_LIMITER: bindings.rateLimit({
-        namespace: "galnet-api",
+        // Only needs to be unique within this account, so it is a fixed
+        // arbitrary number rather than something to look up.
+        namespace: "41020",
         simple: { limit: 60, period: 60 },
       }),
     },

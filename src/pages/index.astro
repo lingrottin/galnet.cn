@@ -8,7 +8,13 @@ import { formatGalnetCompact, toGalnet } from "../lib/galnet-time.ts";
 // `output: 'static'` in astro.config.mjs means "prerender unless told not to".
 export const prerender = false;
 
-const [recent, updatedAt] = await Promise.all([listRecent(env.DB, 10), lastUpdated(env.DB)]);
+const [recent, updatedAt, total] = await Promise.all([
+    listRecent(env.DB, 10),
+    lastUpdated(env.DB),
+    env.DB.prepare(`SELECT count(*) AS n FROM articles WHERE status = 'published'`).first<{
+        n: number;
+    }>(),
+]);
 
 /**
  * Flatten a body onto one line for the preview.
@@ -25,10 +31,14 @@ const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
     string a search engine shows for the site as a whole, so it carries what a
     visitor cannot see from the title — the coverage, the two languages, and
     the fact that it is searchable.
+
+    The count is read from the database rather than written down. It was
+    hardcoded to 3,416 and went stale the moment the archive was backfilled to
+    3,490, which is exactly the kind of number nobody notices is wrong.
 -->
 <Layout
     title="GalNet 中文档案"
-    description="Elite Dangerous 的 GalNet 宇宙新闻中文档案：从 3301 年第一期到最新一期，共 3,416 篇文章，中英双语对照，支持全文搜索与按年月浏览。译自 Frontier 官方原文，由语言模型逐篇翻译，术语统一。"
+    description={`Elite Dangerous 的 GalNet 宇宙新闻中文档案：从 3301 年第一期到最新一期，共 ${total?.n ?? 0} 篇文章，中英双语对照，支持全文搜索与按年月浏览。译自 Frontier 官方原文，由语言模型逐篇翻译，术语统一。`}
 >
     <h1 class="mb-3 text-4xl font-modern font-bold">GalNet 中文档案</h1>
     {updatedAt && (

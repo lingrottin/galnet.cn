@@ -8,7 +8,7 @@ description: 关于 GalNet 中文档案：站点目的、数据和译文的来�
 
 **GalNet 中文档案（GalNet.cn）** 是对 Elite Dangerous 游戏中 GalNet 银河新闻的完整存档与翻译。
 
-从 3301 年 2 月 Frontier 官网上可考的第一条 GalNet 新闻《[GalNet 银河战争报告](/article/galnet-galactic-war-report)》起，GalNet 中文档案完整收录了全部 3400 余篇 GalNet 新闻及它们的中文翻译，并随新闻的更新持续跟进。
+从 3301 年 1 月 6 日 Frontier 官网上可考的第一条 GalNet 新闻《[联邦高层秘而不宣的愤怒致“洋葱头”销量创历史新高](/article/secret-federal-anger-now-onionhead-sales-at-all-time-high)》起，GalNet 中文档案完整收录了全部 3490 篇 GalNet 新闻及它们的中文翻译，并随新闻的更新持续跟进。
 
 ## 目的
 

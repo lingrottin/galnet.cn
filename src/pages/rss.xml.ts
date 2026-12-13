@@ -22,7 +22,7 @@ export async function GET(context: APIContext) {
   return rss({
     title: "GalNet 中文档案",
     description:
-      "Elite Dangerous 的 GalNet 新闻中文档案，收录 3301 年至今的全部文章，中英对照，可搜索、可按年月浏览。",
+      "Elite Dangerous 的 GalNet 新闻中文档案，收录 3301 年至今的全部文章，中英对照，可搜索、可按年月浏览，并提供公开 JSON API。",
     site: context.site!,
     // The in-universe date, not the wall clock: the newest article is the
     // archive's own notion of "now", and using the request time would tell
