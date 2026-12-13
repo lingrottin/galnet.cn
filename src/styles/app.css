@@ -1,0 +1,163 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Tailwind 4 reads @theme and turns each entry into utilities,
+ * so `--color-ink` gives `text-ink`, `border-ink`, etc.
+ *
+ * Kept as semantic names rather than Tailwind's built-in palette: the site has
+ * three colours' worth of design and named them by role makes it obvious what
+ * to change. Dark mode is a token swap, done once here instead of as `dark:`
+ * on every element.
+ */
+@theme {
+  --font-sans:
+    -apple-system, "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei",
+    sans-serif;
+  --font-modern:
+    "Urbanist Variable", -apple-system, "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+
+  /*
+   * Light is the default, declared once here.
+   *
+   * `@theme` cannot be scoped: Tailwind hoists every entry onto a top-level
+   * `:root` and ignores an enclosing @media. Putting the dark values in
+   * `@media (prefers-color-scheme: dark) { @theme { … } }` therefore did not
+   * make them conditional — both sets landed unconditionally on :root, the
+   * dark one later in the file, so dark won for every reader.
+   *
+   * Dark is applied below by overriding the same custom properties on :root,
+   * which utilities read through var(), so the swap still happens in one place.
+   */
+  --color-ink: #1a1a1a;
+  /*
+   * Long-form body text.
+   *
+   * Separate from --color-ink because the two answer different questions.
+   * `ink` is for short, high-contrast UI text — a title, a label, a link —
+   * where maximum legibility at a glance is the goal. Body text is read in
+   * paragraphs for minutes at a time, and the same contrast that makes a
+   * heading crisp makes a page of prose glare.
+   *
+   * In light mode they coincide; the difference only matters in dark mode,
+   * where the dark value below is pulled back accordingly.
+   */
+  --color-body: #1a1a1a;
+  --color-dim: #5c5c5c;
+  --color-line: #dcdcdc;
+  --color-accent: #b45309;
+  --color-paper: #fdfdfc;
+  --color-brand: #b02a26;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-ink: #e6e4e0;
+    /* 10.2:1 on --color-paper, against the 13.7:1 that --color-ink gives.
+       Still well clear of WCAG AAA (7:1) for body text; the drop is enough to
+       stop a screenful of paragraphs from glaring. */
+    --color-body: #c9c6c1;
+    --color-dim: #9a9a9a;
+    --color-line: #333333;
+    --color-accent: #f0a55c;
+    --color-paper: #1a1a19;
+    --color-brand: #c15653;
+  }
+}
+
+/*
+ * Two rules stay hand-written because Tailwind has no utility for them:
+ * the tooltip pseudo-element (content comes from an attribute) and the
+ * click-to-reveal toggle (which relies on :has and :checked).
+ *
+ * Both are deliberately script-free so they work before hydration.
+ */
+@layer components {
+  .gnc-container {
+    width: 100%;
+    max-width: var(--gnc-container-value);
+  }
+
+  @media (width >= 40rem) {
+    :root {
+      --gnc-container-value: 36rem; /* 576px */
+    }
+  }
+
+  @media (width >= 48rem) {
+    :root {
+      --gnc-container-value: 42rem; /* 672px */
+    }
+  }
+
+  @media (width >= 64rem) {
+    :root {
+      --gnc-container-value: 56rem; /* 896px */
+    }
+  }
+  /*
+   * Glossary term. The English lives in data-en; ::after renders it on hover
+   * or focus. It is a span rather than <abbr> because these are full names,
+   * and tabindex makes it reachable by keyboard — which is also how it works
+   * on touch, where there is no hover.
+   */
+  .term {
+    @apply relative cursor-help outline-none;
+    @apply underline decoration-dotted decoration-accent decoration-[1.5px] underline-offset-[3px];
+  }
+
+  .term::after {
+    content: attr(data-en);
+    @apply absolute bottom-full left-1/2 z-10 -translate-x-1/2 px-2 py-1;
+    @apply rounded-sm bg-ink text-[0.75rem] leading-snug text-paper;
+    @apply whitespace-nowrap opacity-0;
+    @apply pointer-events-none;
+    margin-bottom: 0.35rem;
+    transition: opacity 120ms ease;
+  }
+
+  .term:hover::after,
+  .term:focus-visible::after {
+    @apply opacity-100;
+  }
+
+  .term:focus-visible {
+    @apply rounded-sm outline-2 outline-offset-2 outline-accent;
+  }
+
+  /*
+   * View toggle. Both bodies are always in the DOM; only one is displayed.
+   * :has(:checked) drives it, so the control works with JavaScript disabled
+   * and the hidden text stays available to crawlers and to "copy all".
+   */
+  .body-en {
+    @apply hidden;
+  }
+
+  article:has(#view-en:checked) .body-zh {
+    @apply hidden;
+  }
+
+  article:has(#view-en:checked) .body-en {
+    @apply block;
+  }
+
+  article:has(#view-en:checked) #show-en-label {
+    @apply hidden;
+  }
+
+  article:not(:has(#view-en:checked)) #back-to-zh-label {
+    @apply hidden;
+  }
+
+  /* 根据 Frontier 官方对 GalNet 正文的呈现，第一个段落是导语，且文字被放大为 136%，这里用 2xl 模仿他们的行为 */
+  article p:first-child {
+    @apply text-2xl;
+  }
+
+  @media (prefers-color-scheme: light) {
+    .svg-white {
+      filter: invert();
+    }
+  }
+}

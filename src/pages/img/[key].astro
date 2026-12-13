@@ -2,10 +2,19 @@
 /**
  * Banner images from R2.
  *
- * Proxied rather than served from a public bucket so the cache headers are
- * under our control, and so a key can be validated before it reaches the
- * bucket. Keys are SHA-256 hex, so the object for a given URL can never change
- * — which is what makes `immutable` correct rather than optimistic.
+ * Keys are SHA-256 hex, so the object behind a URL can never change. That is
+ * what makes `immutable` correct rather than optimistic, and why nothing here
+ * ever purges: a changed image is a new key, and therefore a new URL.
+ *
+ * Proxied rather than serving the bucket publicly so the cache headers stay
+ * under our control and an arbitrary path cannot become a bucket lookup.
+ *
+ * Note that the object is looked up directly with no dev-only fallback to the
+ * filesystem: the Worker runs in workerd, whose `process.cwd()` is `/bundle`
+ * and which has no access to the host filesystem at all. Local development
+ * therefore reads from the same miniflare R2 the deploy uses — `wrangler r2
+ * object put --local --persist-to .cloudflare/state` seeds it, and
+ * `scripts/images.ts` does the same against the real bucket.
  */
 import { env } from "cloudflare:workers";
 
@@ -13,14 +22,13 @@ export const prerender = false;
 
 const { key } = Astro.params;
 
-// Guard before touching R2: a key is exactly 64 hex characters. Without this
-// check an arbitrary path would become a bucket lookup.
+// Guard before touching storage: a key is exactly 64 hex characters. Without
+// this, any path would become a bucket lookup.
 if (!key || !/^[0-9a-f]{64}$/.test(key)) {
   return new Response("Not found", { status: 404 });
 }
 
 const object = await env.IMAGES.get(key);
-
 if (!object) {
   return new Response("Not found", { status: 404 });
 }

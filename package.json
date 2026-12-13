@@ -2,25 +2,36 @@
   "name": "galnet-cn",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "wrangler dev",
     "deploy": "astro build && wrangler deploy",
-    "db:local": "wrangler d1 execute galnet --local --file=migrations/0001_init.sql",
-    "db:remote": "wrangler d1 execute galnet --remote --file=migrations/0001_init.sql",
-    "typecheck": "astro check"
+    "db:local": "for f in migrations/*.sql; do wrangler d1 execute galnet --local --persist-to .cloudflare/state --file=$f; done",
+    "db:remote": "for f in migrations/*.sql; do wrangler d1 execute galnet --remote --file=$f; done",
+    "typecheck": "astro check",
+    "images": "node scripts/images.ts",
+    "images:local": "node scripts/images.ts --local",
+    "import": "node scripts/import.ts --src ../GalNet-crawl --out import.sql",
+    "secrets": "wrangler secret put QWEN_API_KEY && wrangler secret put QWEN_BASE_URL && wrangler secret put TRANSLATE_MODEL",
+    "test": "node scripts/test-queue.ts"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^15.0.0",
-    "astro": "^7.5.1"
+    "@fontsource-variable/urbanist": "^5.3.1",
+    "astro": "^7.5.1",
+    "linkedom": "^0.18.15"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
     "@cloudflare/workers-types": "^5.20261210.1",
+    "@tailwindcss/vite": "^4.3.5",
     "cf": "^1.1.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.7.2",
     "wrangler": "^4.17.0"
-  }
+  },
+  "packageManager": "pnpm@12.29.0"
 }

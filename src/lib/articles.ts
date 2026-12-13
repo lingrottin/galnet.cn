@@ -12,16 +12,41 @@ export interface ArticleSummary {
   titleZh: string;
   titleEn: string;
   imageKey: string | null;
+  /** First part of the Chinese body, for the list preview. */
+  lead: string;
 }
 
 export interface Article extends ArticleSummary {
   contentZh: string;
+  /** The Frontier original, for the reader's "view original" toggle. */
+  contentEn: string | null;
   contentEnChars: number;
   model: string | null;
   translatedAt: string | null;
+  /** The canonical Frontier URL, for the "read on the official site" link. */
+  url: string;
 }
 
-const SUMMARY_COLUMNS = `id, published, title_zh AS titleZh, title_en AS titleEn, image_key AS imageKey`;
+/**
+ * The lead paragraph, as a preview.
+ *
+ * GalNet bodies open with a one-sentence standfirst — the same thing Frontier
+ * enlarges on its own site — so the first paragraph is the natural summary and
+ * needs no separate column. Truncation happens in SQL with substr() rather than
+ * shipping whole bodies to the list page and cutting them in the template: a
+ * list of 20 articles would otherwise transfer ~40 KB of text the reader never
+ * sees.
+ *
+ * 120 characters is about four lines at the list's column width. The ellipsis
+ * is added only when truncation actually happened, which SQL can tell by
+ * comparing lengths.
+ */
+const LEAD_CHARS = 120;
+
+const SUMMARY_COLUMNS = `id, published, title_zh AS titleZh, title_en AS titleEn, image_key AS imageKey,
+  CASE WHEN length(content_zh) > ${LEAD_CHARS}
+       THEN substr(content_zh, 1, ${LEAD_CHARS}) || '…'
+       ELSE content_zh END AS lead`;
 
 /** Only ever selects rows a reader is allowed to see. */
 const PUBLIC = `status = 'published'`;
@@ -65,8 +90,8 @@ export async function listByMonth(
 export async function getArticle(db: D1Database, id: string): Promise<Article | null> {
   return db
     .prepare(
-      `SELECT ${SUMMARY_COLUMNS}, content_zh AS contentZh, content_en_chars AS contentEnChars,
-              model, translated_at AS translatedAt
+      `SELECT ${SUMMARY_COLUMNS}, url, content_zh AS contentZh, content_en AS contentEn,
+              content_en_chars AS contentEnChars, model, translated_at AS translatedAt
        FROM articles
        WHERE id = ? AND ${PUBLIC}`,
     )
@@ -131,3 +156,20 @@ export async function getNeighbours(db: D1Database, a: ArticleSummary): Promise<
 
 /** Re-export so pages import one module. */
 export type { SearchHit };
+
+/**
+ * When the archive last changed, as the newest article's `updated_at`.
+ *
+ * Used for the "更新日期" line on the home page. Deliberately the newest row
+ * rather than the request time: the reader wants to know how fresh the archive
+ * is, and a clock would tell them when they arrived instead.
+ *
+ * Returns null on an empty table so the caller can omit the line rather than
+ * print an epoch date.
+ */
+export async function lastUpdated(db: D1Database): Promise<string | null> {
+  const row = await db
+    .prepare(`SELECT max(updated_at) AS at FROM articles WHERE ${PUBLIC}`)
+    .first<{ at: string | null }>();
+  return row?.at ?? null;
+}

@@ -62,7 +62,28 @@ async function main(): Promise<void> {
   for (const year of years) {
     const monthDir = path.join(dir, year);
     for (const file of (await readdir(monthDir)).filter((f) => f.endsWith(".json")).sort()) {
-      rows.push(...(JSON.parse(await readFile(path.join(monthDir, file), "utf8")) as SourceArticle[]));
+      rows.push(
+        ...(JSON.parse(await readFile(path.join(monthDir, file), "utf8")) as SourceArticle[]),
+      );
+    }
+  }
+
+  // The English body lives in a separate output tree, keyed by URL. It is not
+  // carried in the translation record because nothing needed it until the
+  // reader gained a "view original" toggle.
+  const english = new Map<string, { content: string; banner: string | null }>();
+  const mdDir = path.join(SRC, "results/markdown");
+  for (const year of await readdir(mdDir)) {
+    if (!/^\d{4}$/.test(year)) continue;
+    const mdMonth = path.join(mdDir, year);
+    for (const file of (await readdir(mdMonth)).filter((f) => f.endsWith(".json")).sort()) {
+      for (const r of JSON.parse(await readFile(path.join(mdMonth, file), "utf8")) as {
+        url: string;
+        content: string;
+        banner: string | null;
+      }[]) {
+        english.set(r.url, r);
+      }
     }
   }
 
@@ -77,6 +98,7 @@ async function main(): Promise<void> {
 
   const seen = new Set<string>();
   let skipped = 0;
+  let glossaryCount = 0;
 
   for (const r of rows) {
     const id = slugOf(r.url);
@@ -91,8 +113,8 @@ async function main(): Promise<void> {
     const translatedAt = r.translated_at || `${r.published}T00:00:00Z`;
 
     lines.push(
-      `INSERT INTO articles (id, url, published, title_en, title_zh, content_zh, content_en_chars,` +
-        ` status, model, translated_at, created_at, updated_at) VALUES (` +
+      `INSERT INTO articles (id, url, published, title_en, title_zh, content_zh, content_en, content_en_chars,` +
+        ` image_key, status, model, translated_at, created_at, updated_at) VALUES (` +
         [
           q(id),
           q(r.url),
@@ -100,7 +122,13 @@ async function main(): Promise<void> {
           q(r.title_en),
           q(r.title_zh),
           q(r.content_zh),
+          q(english.get(r.url)?.content ?? null),
           String(r.content_en_chars),
+          // The crawler's `banner` field is already the SHA-256 of the image —
+          // the same key imagestore.ts names the file by. So the article row
+          // can point straight at the R2 object without a URL lookup, and the
+          // 35 articles with no banner simply carry NULL.
+          q(english.get(r.url)?.banner ?? null),
           q("published"),
           q(r.model),
           q(translatedAt),
@@ -117,12 +145,56 @@ async function main(): Promise<void> {
     );
   }
 
+  // --- glossary -----------------------------------------------------------
+  // Emitted from terms-final.json, which the crawl repo commits precisely
+  // because it records human decisions no re-run reproduces.
+  const gl = JSON.parse(
+    await readFile(path.join(SRC, "results/glossary/terms-final.json"), "utf8"),
+  ) as { terms: { term: string; zh: string; category: string; aliases?: string[] }[] };
+
+  // Categories that get underlined. Mirrors ANNOTATED in src/lib/glossary.ts;
+  // this side only decides what to store, the reader side decides what to draw.
+  const ANNOTATED = new Set([
+    "species",
+    "organisation",
+    "faction",
+    "place",
+    "ship",
+    "technology",
+    "person",
+  ]);
+
+  const byZh = new Map<string, { en: Set<string>; category: string }>();
+  for (const t of gl.terms) {
+    if (!t.zh) continue;
+    const forms = [t.term, ...(t.aliases ?? [])].filter(Boolean);
+    const hit = byZh.get(t.zh);
+    if (hit) for (const f of forms) hit.en.add(f);
+    else byZh.set(t.zh, { en: new Set(forms), category: t.category });
+  }
+
+  lines.push("DELETE FROM glossary;");
+  for (const [zh, v] of byZh) {
+    lines.push(
+      `INSERT INTO glossary (zh, en, category, annotate) VALUES (` +
+        [
+          q(zh),
+          q(JSON.stringify([...v.en])),
+          q(v.category),
+          ANNOTATED.has(v.category) ? "1" : "0",
+        ].join(", ") +
+        ");",
+    );
+  }
+  glossaryCount = byZh.size;
+
   lines.push("COMMIT;", "");
 
   await writeFile(OUT, lines.join("\n"), "utf8");
 
   const kb = (lines.join("\n").length / 1024).toFixed(0);
   console.log(`articles: ${seen.size}${skipped ? ` (${skipped} duplicate slug(s) skipped)` : ""}`);
+  console.log(`glossary: ${glossaryCount} rendering(s)`);
   console.log(`wrote:    ${OUT} (${kb} KB)`);
   console.log(`\nApply with either:`);
   console.log(`  wrangler d1 execute galnet --local  --file=${path.relative(process.cwd(), OUT)}`);

@@ -12,43 +12,62 @@ const hits = q ? await search(env.DB, q) : [];
 ---
 
 <Layout title={q ? `搜索：${q}` : "搜索"}>
-  <h1>搜索</h1>
+    <h1 class="mb-4 text-4xl font-modern font-bold">搜索</h1>
 
-  <form method="get" action="/search" role="search">
-    <input
-      type="search"
-      name="q"
-      value={q}
-      placeholder="塔族、HIP 18843、参议员 帕特雷乌斯…"
-      autofocus
-      aria-label="搜索文章"
-    />
-    <button type="submit">搜索</button>
-  </form>
+    <form method="get" action="/search" role="search" class="my-6 flex gap-2">
+        <input
+            type="search"
+            name="q"
+            value={q}
+            placeholder="塔族、HIP 18843、参议员帕特雷乌斯…"
+            autofocus
+            aria-label="搜索文章"
+            class="flex-1 rounded-sm border border-line bg-transparent px-3 py-[0.6rem] text-[1rem] text-ink focus:outline-2 focus:-outline-offset-1 outline-offset-4 outline-0 outline-paper transition-all duration-200 focus:outline-brand"
+        />
+        <button
+            type="submit"
+            class="cursor-pointer rounded-sm border-0 bg-brand px-[1.1rem] py-[0.6rem] text-[0.95rem] text-white font-bold"
+        >
+            搜索
+        </button>
+    </form>
 
-  {q && (
-    <p class="lede">
-      “{q}” 找到 {hits.length} 篇
-    </p>
-  )}
+    {q && <p class="mt-0 text-dim">检索到 {hits.length} 篇结果</p>}
 
-  <ul class="results">
-    {
-      hits.map((h) => (
-        <li>
-          <a href={`/article/${h.id}`}>{h.titleZh}</a>
-          <time datetime={h.published}>{h.published}</time>
-          {/* Generated from the stored original, not the FTS index — the index
+    <ul class="m-0 list-none p-0">
+        {hits.map((h) => (
+            <li class="border-b border-line py-[0.65rem]">
+                <div class="flex items-baseline justify-between gap-6">
+                    <a
+                        href={`/article/${h.id}`}
+                        class="no-underline hover:underline font-modern text-lg font-bold"
+                    >
+                        {h.titleZh}
+                    </a>
+                    <time
+                        datetime={h.published}
+                        class="shrink-0 text-[0.85rem] text-dim tabular-nums font-modern"
+                    >
+                        {h.published}
+                    </time>
+                </div>
+                {/* Generated from the stored original, not the FTS index — the index
               holds bigrams and would read as gibberish. */}
-          <p class="snippet" set:html={h.snippet} />
-        </li>
-      ))
-    }
-  </ul>
+                <p
+                    class="mt-[0.35rem] mb-0 text-[0.9rem] leading-[1.6] text-dim [&_mark]:bg-accent/25"
+                    set:html={h.snippet}
+                />
+            </li>
+        ))}
+    </ul>
 
-  {q && hits.length === 0 && (
-    <p class="empty">
-      没有匹配。搜索按整词匹配，试试更短的词，或直接浏览<a href="/archive">归档</a>。
-    </p>
-  )}
+    {q && hits.length === 0 && (
+        <p class="text-dim">
+            没有匹配。搜索按整词匹配，试试更短的词，或直接浏览
+            <a href="/archive" class="underline">
+                归档
+            </a>
+            。
+        </p>
+    )}
 </Layout>

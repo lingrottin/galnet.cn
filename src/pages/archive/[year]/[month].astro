@@ -7,22 +7,58 @@ export const prerender = false;
 
 const { year, month } = Astro.params;
 const articles = await listByMonth(env.DB, year!, month!);
+
+/** Flatten a body onto one line for the preview; see index.astro. */
+const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
 ---
 
-<Layout title={`${year} 年 ${Number(month)} 月`}>
-  <h1>{year} 年 {Number(month)} 月</h1>
-  <p class="lede">{articles.length} 篇</p>
+<Layout title={`${year} 年 ${Number(month)} 月归档`}>
+    <h1 class="mb-4 text-4xl font-modern font-bold">
+        归档 ／ {year} 年 {Number(month)} 月
+    </h1>
+    <p class="mt-0 mb-8 text-xl font-modern text-dim">{articles.length} 篇</p>
 
-  <ul class="articles">
-    {
-      articles.map((a) => (
-        <li>
-          <a href={`/article/${a.id}`}>{a.titleZh}</a>
-          <time datetime={a.published}>{a.published.slice(8)}</time>
-        </li>
-      ))
-    }
-  </ul>
+    <ul class="m-0 list-none p-0 *:mt-15">
+        {articles.map((a) => (
+            <li>
+                <a
+                    href={`/article/${a.id}`}
+                    class="flex flex-col lg:flex-row gap-4 no-underline group"
+                >
+                    <div class="overflow-hidden bg-line/30 lg:w-96 lg:h-72 lg:shrink-0">
+                        {a.imageKey && (
+                            <img
+                                src={`/img/${a.imageKey}`}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                class="h-full w-full object-cover hover:brightness-[1.075] hover:scale-105 transition-all duration-250"
+                            />
+                        )}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        {/* Inside a month the year and month are already in the
+                            heading, so repeating them on every row is noise.
+                            The day alone identifies the article. */}
+                        <time
+                            datetime={a.published}
+                            class="block font-modern text-dim tabular-nums"
+                        >
+                            {Number(a.published.slice(8))} 日
+                        </time>
+                        <div class="leading-snug font-bold text-2xl group-hover:text-brand transition-colors duration-250">
+                            {a.titleZh}
+                        </div>
+                        <div class="mt-2 text-dim">{excerpt(a.lead)}</div>
+                    </div>
+                </a>
+            </li>
+        ))}
+    </ul>
 
-  <p><a href="/archive">← 返回归档</a></p>
+    <p class="mt-6">
+        <a href="/archive" class="no-underline hover:underline">
+            ← 返回归档
+        </a>
+    </p>
 </Layout>

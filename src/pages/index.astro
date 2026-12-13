@@ -1,31 +1,71 @@
 ---
 import { env } from "cloudflare:workers";
 import Layout from "../layouts/Base.astro";
-import { listRecent } from "../lib/articles.ts";
+import { listRecent, lastUpdated } from "../lib/articles.ts";
+import { formatGalnetCompact, toGalnet } from "../lib/galnet-time.ts";
 
 // D1 is only readable at request time, so this page opts out of prerendering.
 // `output: 'static'` in astro.config.mjs means "prerender unless told not to".
 export const prerender = false;
 
-const recent = await listRecent(env.DB, 20);
+const [recent, updatedAt] = await Promise.all([listRecent(env.DB, 10), lastUpdated(env.DB)]);
+
+/**
+ * Flatten a body onto one line for the preview.
+ *
+ * The stored text separates paragraphs with a blank line. Left alone that shows
+ * up as a literal "\n\n" in the card, and even once rendered it would introduce
+ * a newline the card has no room for.
+ */
+const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
 ---
 
 <Layout title="GalNet 中文档案">
-  <h1>GalNet 中文档案</h1>
-  <p class="lede">
-    Elite Dangerous 的银河新闻，从 3301 年到 3312 年，全库译为中文。
-  </p>
+    <h1 class="mb-3 text-4xl font-modern font-bold">GalNet 中文档案</h1>
+    {updatedAt && (
+        <div class="font-modern text-dim">
+            更新于：{formatGalnetCompact(toGalnet(new Date(updatedAt)))}
+        </div>
+    )}
 
-  <ul class="articles">
-    {
-      recent.map((a) => (
-        <li>
-          <a href={`/article/${a.id}`}>{a.titleZh}</a>
-          <time datetime={a.published}>{a.published}</time>
-        </li>
-      ))
-    }
-  </ul>
+    <ul class="m-0 list-none p-0 *:mt-15">
+        {recent.map((a) => (
+            <li>
+                <a
+                    href={`/article/${a.id}`}
+                    class="flex flex-col lg:flex-row gap-4 no-underline group"
+                >
+                    <div class="overflow-hidden bg-line/30 lg:w-96 lg:h-72 lg:shrink-0">
+                        {a.imageKey && (
+                            <img
+                                src={`/img/${a.imageKey}`}
+                                alt="Usually meaningless picture attached to the article for some atmosphere"
+                                loading="lazy"
+                                decoding="async"
+                                class="h-full w-full object-cover hover:brightness-[1.075] hover:scale-105 transition-all duration-250"
+                            />
+                        )}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <time
+                            datetime={a.published}
+                            class="block font-modern text-dim tabular-nums"
+                        >
+                            {a.published}
+                        </time>
+                        <div class="leading-snug font-bold text-2xl group-hover:text-brand transition-colors duration-250">
+                            {a.titleZh}
+                        </div>
+                        <div class="mt-2 text-dim">{excerpt(a.lead)}</div>
+                    </div>
+                </a>
+            </li>
+        ))}
+    </ul>
 
-  <p><a href="/archive">按年月浏览全部文章 →</a></p>
+    <p class="mt-6">
+        <a href="/archive" class="no-underline hover:underline">
+            按年月浏览全部文章 →
+        </a>
+    </p>
 </Layout>

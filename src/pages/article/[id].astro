@@ -2,49 +2,167 @@
 import { env } from "cloudflare:workers";
 import Layout from "../../layouts/Base.astro";
 import { getArticle, getNeighbours } from "../../lib/articles.ts";
+import { buildIndex, findTerms, distinctTerms } from "../../lib/glossary.ts";
+import { annotate } from "../../lib/annotate.ts";
 
 export const prerender = false;
 
 const { id } = Astro.params;
 const article = id ? await getArticle(env.DB, id) : null;
 if (!article) {
-  return Astro.redirect("/404");
+    return Astro.redirect("/404");
 }
 
-const { prev, next } = await getNeighbours(env.DB, article);
+// Two reads, run together: the neighbours lookup is three queries deep and the
+// glossary is independent of the article.
+const [{ prev, next }, glossaryRows] = await Promise.all([
+    getNeighbours(env.DB, article),
+    env.DB.prepare(`SELECT zh, en, category FROM glossary WHERE annotate = 1`).all<{
+        zh: string;
+        en: string;
+        category: string;
+    }>(),
+]);
 
-// A published article never changes, so the rendered page can be cached hard.
-// Re-translation is the only event that invalidates it — and that bumps
-// `updated_at`, which a future purge step keys on.
-Astro.response.headers.set(
-  "Cache-Control",
-  "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400",
+// The glossary is small and fully indexed; it is cheaper to load it and match
+// in memory than to ask SQLite to scan the article for each term. 214 entries
+// against a 400-character body is one pass, and it keeps the longest-match
+// logic in one place instead of spread across a query.
+const index = buildIndex(
+    (glossaryRows.results ?? []).map((r) => {
+        const forms = JSON.parse(r.en) as string[];
+        return { term: forms[0] ?? r.zh, zh: r.zh, category: r.category, aliases: forms.slice(1) };
+    }),
 );
 
-// Paragraphs are separated by a blank line, per the renderer contract.
-const paragraphs = article.contentZh.split(/\n\s*\n/).filter((p) => p.trim());
+// Match across the whole body at once: a term appearing in two paragraphs must
+// not be counted twice in the footnote.
+const matches = findTerms(article.contentZh, index);
+const used = distinctTerms(matches);
+
+// Offsets in `matches` index the unsplit body, so annotate first and split the
+// result on the same separator. Splitting first would shift every offset.
+const annotated = annotate(article.contentZh, matches);
+const htmlParagraphs = annotated.split(/\n\s*\n/).filter((p) => p.trim());
+
+const enParagraphs = (article.contentEn ?? "").split(/\n\s*\n/).filter((p) => p.trim());
+
+Astro.response.headers.set(
+    "Cache-Control",
+    "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400",
+);
+
 const imageUrl = article.imageKey ? `/img/${article.imageKey}` : null;
 ---
 
 <Layout title={article.titleZh} ogType="article">
-  <article>
-    <header>
-      <h1>{article.titleZh}</h1>
-      <p class="meta">
-        <time datetime={article.published}>{article.published}</time>
-        {article.titleEn !== article.titleZh && <span class="en">{article.titleEn}</span>}
-      </p>
-    </header>
+    <article>
+        <header class="mb-7">
+            <h1 class="mb-3 text-3xl font-bold leading-[1.35] font-modern">{article.titleZh}</h1>
+            <p class="m-0 flex gap-3 text-dim font-modern">
+                <time datetime={article.published}>{article.published}</time>
+                {article.titleEn !== article.titleZh && (
+                    <span class="italic">{article.titleEn}</span>
+                )}
+            </p>
 
-    {imageUrl && <img src={imageUrl} alt="" class="banner" loading="lazy" />}
+            <div class="mt-4 flex items-center gap-3 text-[0.875rem]">
+                {/*
+                 * A checkbox, not a button: the original text is already in the HTML
+                 * (hidden), so switching view is pure CSS and survives with
+                 * JavaScript disabled. The label is the button the reader sees.
+                 */}
+                <label
+                    for="view-en"
+                    class="cursor-pointer select-none border border-line px-[0.7rem] py-[0.3rem] text-dim hover:border-dim hover:text-ink"
+                >
+                    <input type="checkbox" id="view-en" class="sr-only" />
+                    <span id="show-en-label">查看原文</span>
+                    <span id="back-to-zh-label">返回译文</span>
+                </label>
 
-    <div class="body">
-      {paragraphs.map((p) => <p>{p}</p>)}
-    </div>
+                <a
+                    class="text-dim no-underline hover:text-ink"
+                    href={article.url}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                >
+                    在官网阅读 ↗
+                </a>
+            </div>
+        </header>
 
-    <footer class="article-nav">
-      {prev ? <a href={`/article/${prev.id}`}>← {prev.titleZh}</a> : <span />}
-      {next ? <a href={`/article/${next.id}`} class="next">{next.titleZh} →</a> : <span />}
-    </footer>
-  </article>
+        {imageUrl ? (
+            <img src={imageUrl} alt="" class="banner mb-6 w-full rounded-sm" loading="lazy" />
+        ) : (
+            /* Stand-in until the banners are in R2. Fixed height rather than
+           aspect-ratio so it holds the full column width — an aspect box capped
+           by max-height shrinks its width to keep the ratio, which left a
+           narrow strip. */
+            <div
+                class="mb-5 grid h-36 place-items-center rounded-sm bg-[repeating-linear-gradient(135deg,transparent_0_12px,var(--color-line)_12px_24px)] p-4"
+                aria-hidden="true"
+            >
+                <span class="rounded-sm bg-paper px-2 py-[0.15rem] text-center text-[0.75rem] uppercase tracking-[0.08em] text-dim">
+                    {article.titleEn}
+                </span>
+            </div>
+        )}
+
+        <div class="body-zh text-body">
+            {htmlParagraphs.map((p) => (
+                <p class="mb-[1.15rem] mt-0" set:html={p} />
+            ))}
+        </div>
+
+        <div class="body-en text-body">
+            {enParagraphs.map((p) => (
+                <p class="mb-[1.15rem] mt-0">{p}</p>
+            ))}
+        </div>
+
+        {used.length > 0 && (
+            <section class="mt-12 border-t border-line pt-5">
+                <h2 class="mb-3 text-[0.8rem] uppercase tracking-[0.08em] text-dim">文中术语</h2>
+                <dl class="m-0 grid gap-[0.3rem]">
+                    {used.map((t) => (
+                        <div class="flex items-baseline gap-3 text-[0.875rem]">
+                            <dt class="min-w-[6rem] text-ink">{t.zh}</dt>
+                            <dd class="m-0 text-dim">
+                                {t.en.join(" / ")}
+                                {t.count > 1 && (
+                                    <span class="ml-[0.4rem] tabular-nums opacity-60">
+                                        ×{t.count}
+                                    </span>
+                                )}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+            </section>
+        )}
+
+        <footer class="mt-12 flex justify-between gap-4 border-t border-line pt-5 text-[0.9rem]">
+            {prev ? (
+                <div class="flex flex-col items-start">
+                    <span class="text-sm text-dim">上一篇</span>
+                    <a href={`/article/${prev.id}`} class="no-underline hover:underline">
+                        ← {prev.titleZh}
+                    </a>
+                </div>
+            ) : (
+                <div />
+            )}
+            {next ? (
+                <div class="flex flex-col items-end">
+                    <span class="text-sm text-dim">下一篇</span>
+                    <a href={`/article/${next.id}`} class="no-underline hover:underline">
+                        {next.titleZh} →
+                    </a>
+                </div>
+            ) : (
+                <div />
+            )}
+        </footer>
+    </article>
 </Layout>

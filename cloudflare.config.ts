@@ -3,14 +3,11 @@
  *
  * @astrojs/cloudflare 15 no longer reads wrangler.jsonc — the Vite-based
  * plugin takes over bindings and the entrypoint, so this file is the single
- * source of truth for the deployed Worker. Astro provides the entrypoint
- * itself; only bindings and compatibility settings are declared here.
- *
- * The D1 `id` is filled in after `wrangler d1 create galnet`. Before that,
- * local development works without it (see the dev override below), and a
- * deploy fails loudly rather than silently creating a fresh empty database.
+ * source of truth for the deployed Worker. The D1 `id` is filled in after
+ * `wrangler d1 create galnet`; before that, local development works without it
+ * and a deploy fails loudly rather than silently pushing a fresh empty database.
  */
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 
 export default defineConfig({
   worker: {
@@ -23,6 +20,23 @@ export default defineConfig({
 
     observability: { enabled: true },
 
+    /**
+     * The adapter exports only `fetch`, so the cron handler needs an entrypoint
+     * that re-exports it and adds `scheduled` — see src/worker.ts.
+     */
+    entrypoint: "./src/worker.ts",
+
+    /**
+     * Every three hours.
+     *
+     * Frontier publishes at most a handful of articles a week, and the pipeline
+     * translates two per pass, so this is already far more often than the feed
+     * changes: the point is not latency but that a failed pass is retried within
+     * a human-scale interval rather than a day. Cron is UTC; the schedule has no
+     * in-universe meaning.
+     */
+    triggers: [triggers.scheduled({ schedule: "0 */3 * * *" })],
+
     env: {
       DB: bindings.d1({
         name: "galnet",
@@ -33,6 +47,14 @@ export default defineConfig({
       IMAGES: bindings.r2({
         name: "galnet-images",
       }),
+      /**
+       * Qwen credentials. Declared as a secret so a deploy never inlines a key
+       * into the bundle: the value is set with
+       * `wrangler secret put QWEN_API_KEY`.
+       */
+      QWEN_API_KEY: bindings.secret(),
+      QWEN_BASE_URL: bindings.secret(),
+      TRANSLATE_MODEL: bindings.secret(),
     },
   },
 });

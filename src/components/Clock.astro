@@ -1,0 +1,32 @@
+---
+/**
+ * The footer clock.
+ *
+ * Rendered on the server so the page shows a correct time before any script
+ * runs, then advanced in the browser so it keeps ticking. Both sides compute the
+ * same thing from the same rules (see lib/galnet-time.ts), so the first client
+ * tick does not jump.
+ *
+ * The element carries a data attribute rather than parsing its own text: the
+ * rendered string is for humans, and re-parsing "3312 年 12 月 …" to find the
+ * seconds would make the format load-bearing.
+ */
+import { formatGalnet, toGalnet } from "../lib/galnet-time.ts";
+
+const initial = formatGalnet(toGalnet(new Date()));
+---
+
+<p class="mt-6 text-sm font-modern" data-galnet-clock>{initial}</p>
+
+<script>
+  import { formatGalnet, toGalnet } from "../lib/galnet-time.ts";
+
+  const el = document.querySelector("[data-galnet-clock]");
+  if (el) {
+    const tick = (): void => {
+      el.textContent = formatGalnet(toGalnet(new Date()));
+    };
+    tick();
+    setInterval(tick, 1000);
+  }
+</script>

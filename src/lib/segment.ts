@@ -41,7 +41,9 @@ export function encodeIndex(text: string): string {
   // Han runs, Latin/number runs, or any other single non-space character.
   // Punctuation is kept as its own token so a phrase cannot match across it —
   // 「A，B」 should not equal 「AB」.
-  for (const m of text.matchAll(/[\u3400-\u4dbf\u4e00-\u9fff]+|[A-Za-z0-9][A-Za-z0-9'’._-]*|[^\s]/g)) {
+  for (const m of text.matchAll(
+    /[\u3400-\u4dbf\u4e00-\u9fff]+|[A-Za-z0-9][A-Za-z0-9'’._-]*|[^\s]/g,
+  )) {
     const run = m[0];
 
     if (HAN.test(run)) {
@@ -86,7 +88,9 @@ export function encodeQuery(query: string): string | null {
   if (!trimmed) return null;
 
   // A Latin run may contain spaces; a Han word is a run of Han characters.
-  const terms = trimmed.match(/[A-Za-z0-9][A-Za-z0-9'’._-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’._-]*)*|[\u3400-\u4dbf\u4e00-\u9fff]+/g);
+  const terms = trimmed.match(
+    /[A-Za-z0-9][A-Za-z0-9'’._-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’._-]*)*|[\u3400-\u4dbf\u4e00-\u9fff]+/g,
+  );
   if (!terms) return null;
 
   const phrases: string[] = [];

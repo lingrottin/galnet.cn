@@ -3,11 +3,15 @@
  * The single layout. Deliberately plain: this is a reading site, and the
  * archive is mostly text.
  */
+import "@fontsource-variable/urbanist";
+import Clock from "../components/Clock.astro";
+import "../styles/app.css";
+
 interface Props {
-  title: string;
-  description?: string;
-  /** Set on article pages so the OG title is the article, not the site. */
-  ogType?: "website" | "article";
+    title: string;
+    description?: string;
+    /** Set on article pages so the OG title is the article, not the site. */
+    ogType?: "website" | "article";
 }
 
 const { title, description = "Elite Dangerous GalNet 中文档案", ogType = "website" } = Astro.props;
@@ -17,35 +21,76 @@ const fullTitle = title === siteName ? title : `${title} — ${siteName}`;
 
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{fullTitle}</title>
-    <meta name="description" content={description} />
-    <meta property="og:title" content={fullTitle} />
-    <meta property="og:description" content={description} />
-    <meta property="og:type" content={ogType} />
-    <link rel="stylesheet" href="/style.css" />
-  </head>
-  <body>
-    <header class="site">
-      <a href="/" class="brand">{siteName}</a>
-      <nav>
-        <a href="/archive">归档</a>
-        <a href="/search">搜索</a>
-      </nav>
-    </header>
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{fullTitle}</title>
+        <meta name="description" content={description} />
+        <meta property="og:title" content={fullTitle} />
+        <meta property="og:description" content={description} />
+        <meta property="og:type" content={ogType} />
+        <link rel="icon" type="image/svg+xml" href="/logo-seal-unstylized.svg" />
+    </head>
+    <body class="bg-paper text-ink font-sans leading-[1.75] antialiased">
+        <header class="bg-black/5 dark:bg-black">
+            <!-- The bar spans the window while the content below is held to
+                 gnc-container. That is deliberate, not an oversight: it frames
+                 the page rather than floating inside it. -->
+            <div class="mx-auto container flex items-center justify-between py-5 px-5">
+                <a
+                    href="/"
+                    class="flex flex-row items-center font-semibold font-modern text-2xl tracking-[0.02em] no-underline"
+                >
+                    <img
+                        src="/logo.svg"
+                        alt="GalNet.cn logo"
+                        class="size-12 m-0 md:-m-2 svg-white"
+                    />
+                    <span class="hidden md:inline ml-4">{siteName}</span>
+                </a>
+                <nav class="text-dim">
+                    <a href="/archive" class="ml-5 no-underline hover:text-ink">
+                        归档
+                    </a>
+                    <a href="/search" class="ml-5 no-underline hover:text-ink">
+                        搜索
+                    </a>
+                </nav>
+            </div>
+        </header>
 
-    <main>
-      <slot />
-    </main>
+        <main class="gnc-container mx-auto px-5 pt-10 pb-16">
+            <slot />
+        </main>
 
-    <footer class="site">
-      <p>
-        文章原文来自
-        <a href="https://www.elitedangerous.com/news/galnet" rel="noopener">Frontier Developments</a>，
-        版权归其所有。中文译文由机器生成。
-      </p>
-    </footer>
-  </body>
+        <footer class="mx-auto gnc-container px-5 pb-12 pt-6 text-dim flex flex-col items-center border-t border-line">
+            <img
+                src="/logo-seal-stylized.svg"
+                alt="GalNet.cn logo"
+                class="size-16"
+                loading="lazy"
+            />
+            <p class="font-modern font-semibold text-lg text-ink">GalNet.cn</p>
+            <div class="h-4 w-px"></div>
+            <p class="text-sm">
+                文章英文原文来自{" "}
+                <a href="https://www.frontier.co.uk/" rel="noopener" class="underline">
+                    Frontier Developments plc
+                </a>
+                ，版权归其所有。
+            </p>
+            <p class="text-sm">
+                中文译文版权所有 © GalNet.cn，3312(2026) 年至今。可在{" "}
+                <a
+                    class="underline"
+                    rel="noopener"
+                    href="https://creativecommons.org/licenses/by-nc-nd/4.0/"
+                >
+                    Creative Commons BY-NC-ND 4.0
+                </a>{" "}
+                下分享。
+            </p>
+            <Clock />
+        </footer>
+    </body>
 </html>

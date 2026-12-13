@@ -26,7 +26,7 @@ interface Row {
   score: number;
 }
 
-const CONTEXT = 40;   // characters of context on each side
+const CONTEXT = 40; // characters of context on each side
 const MAX_HITS = 50;
 
 /**
@@ -102,7 +102,10 @@ export async function search(db: D1Database, query: string): Promise<SearchHit[]
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  const terms = trimmed.match(/[A-Za-z0-9][A-Za-z0-9'’._-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’._-]*)*|[\u3400-\u4dbf\u4e00-\u9fff]+/g) ?? [];
+  const terms =
+    trimmed.match(
+      /[A-Za-z0-9][A-Za-z0-9'’._-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’._-]*)*|[\u3400-\u4dbf\u4e00-\u9fff]+/g,
+    ) ?? [];
 
   if (needsLikeFallback(trimmed)) {
     const rows = await likeScan(db, trimmed, terms);
@@ -181,10 +184,7 @@ export async function upsertArticle(
 ): Promise<void> {
   const now = new Date().toISOString();
 
-  await db
-    .prepare(`DELETE FROM articles_fts WHERE id = ?`)
-    .bind(a.id)
-    .run();
+  await db.prepare(`DELETE FROM articles_fts WHERE id = ?`).bind(a.id).run();
 
   await db
     .prepare(
@@ -204,9 +204,19 @@ export async function upsertArticle(
          updated_at = excluded.updated_at`,
     )
     .bind(
-      a.id, a.url, a.published, a.titleEn, a.titleZh, a.contentZh, a.contentEnChars,
-      a.imageKey ?? null, a.status ?? "published", a.model ?? null,
-      a.model ? now : null, now, now,
+      a.id,
+      a.url,
+      a.published,
+      a.titleEn,
+      a.titleZh,
+      a.contentZh,
+      a.contentEnChars,
+      a.imageKey ?? null,
+      a.status ?? "published",
+      a.model ?? null,
+      a.model ? now : null,
+      now,
+      now,
     )
     .run();
 

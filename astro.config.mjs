@@ -1,5 +1,6 @@
 import { defineConfig } from "astro/config";
 import cloudflare from "@astrojs/cloudflare";
+import tailwindcss from "@tailwindcss/vite";
 
 // The archive is rendered per-request from D1, not at build time: publishing
 // happens when the pipeline inserts a row, and a rebuild is not part of that
@@ -19,6 +20,9 @@ export default defineConfig({
     imageService: undefined,
     imagesBindingName: "IMAGES_TRANSFORM",
   }),
+  vite: {
+    plugins: [tailwindcss()],
+  },
   // Slugs are ASCII (derived from the Frontier URL) and dates are numeric, so
   // there is no trailing-slash ambiguity worth preserving.
   trailingSlash: "ignore",

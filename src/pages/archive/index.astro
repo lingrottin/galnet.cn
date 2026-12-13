@@ -10,26 +10,31 @@ const months = await listMonths(env.DB);
 // Group by year, preserving the descending order the query already produced.
 const byYear = new Map<string, { month: string; count: number }[]>();
 for (const m of months) {
-  if (!byYear.has(m.year)) byYear.set(m.year, []);
-  byYear.get(m.year)!.push({ month: m.month, count: m.count });
+    if (!byYear.has(m.year)) byYear.set(m.year, []);
+    byYear.get(m.year)!.push({ month: m.month, count: m.count });
 }
 ---
 
 <Layout title="归档">
-  <h1>归档</h1>
-  {[...byYear].map(([year, list]) => (
-    <section class="year">
-      <h2>{year}</h2>
-      <ul class="months">
-        {list.map((m) => (
-          <li>
-            <a href={`/archive/${year}/${m.month}`}>
-              {year} 年 {Number(m.month)} 月
-            </a>
-            <span class="count">{m.count}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  ))}
+    <h1 class="mb-8 text-4xl font-modern font-bold">归档</h1>
+    {[...byYear].map(([year, list]) => (
+        <section class="mb-6 font-modern border-t border-line">
+            <h2 class="mb-2 mt-8 text-3xl font-bold mx-2">{year} 年</h2>
+            <ul class="m-0 list-none p-0">
+                {list.map((m) => (
+                    <li>
+                        <a
+                            href={`/archive/${year}/${m.month}`}
+                            class="group flex justify-between items-center py-2 text-lg transition-colors duration-250 hover:bg-line/30 px-2"
+                        >
+                            <span class="group-hover:underline">
+                                {year} 年 {Number(m.month)} 月
+                            </span>
+                            <span class="text-[0.85rem] text-dim tabular-nums">{m.count}</span>
+                        </a>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    ))}
 </Layout>
