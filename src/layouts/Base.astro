@@ -6,25 +6,26 @@
 import "@fontsource-variable/urbanist";
 import Clock from "../components/Clock.astro";
 import "../styles/app.css";
+import { Archive, Search, Info } from "@lucide/astro";
 
 interface Props {
-  title: string;
-  /** The page's search-result blurb. Omitted only on pages that are not indexed. */
-  description?: string;
-  /** Set on article pages so the OG title is the article, not the site. */
-  ogType?: "website" | "article";
-  /** Suppresses indexing for pages that have no standalone value. */
-  noindex?: boolean;
-  /** Absolute URL of a representative image, for the social card. */
-  image?: string;
+    title: string;
+    /** The page's search-result blurb. Omitted only on pages that are not indexed. */
+    description?: string;
+    /** Set on article pages so the OG title is the article, not the site. */
+    ogType?: "website" | "article";
+    /** Suppresses indexing for pages that have no standalone value. */
+    noindex?: boolean;
+    /** Absolute URL of a representative image, for the social card. */
+    image?: string;
 }
 
 const {
-  title,
-  description = "Elite Dangerous 的 GalNet 新闻中文档案，收录 3301 年至今的全部文章，中英对照，可搜索、可按年月浏览。",
-  ogType = "website",
-  noindex = false,
-  image,
+    title,
+    description = "Elite Dangerous 的 GalNet 新闻中文档案，收录 3301 年至今的全部文章，中英对照，可搜索、可按年月浏览。",
+    ogType = "website",
+    noindex = false,
+    image,
 } = Astro.props;
 
 const siteName = "GalNet 中文档案";
@@ -52,10 +53,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         {image && <meta property="og:image" content={image} />}
         <meta name="twitter:card" content={image ? "summary_large_image" : "summary"} />
         {image && <meta name="twitter:image" content={image} />}
-        <meta
-            name="twitter:title"
-            content={fullTitle}
-        />
+        <meta name="twitter:title" content={fullTitle} />
         <meta name="twitter:description" content={description} />
         <meta name="theme-color" content="#fdfdfc" media="(prefers-color-scheme: light)" />
         <meta name="theme-color" content="#1a1a19" media="(prefers-color-scheme: dark)" />
@@ -69,7 +67,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         />
         <slot name="head" />
     </head>
-    <body class="bg-paper text-ink font-sans leading-[1.75] antialiased">
+    <body class="bg-paper text-ink font-sans leading-[1.75] antialiased min-h-dvh">
         <header class="bg-black/5 dark:bg-black">
             <!-- The bar spans the window while the content below is held to
                  gnc-container. That is deliberate, not an oversight: it frames
@@ -88,12 +86,15 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
                 </a>
                 <nav class="text-dim">
                     <a href="/archive" class="ml-5 no-underline hover:text-ink">
+                        <Archive class="size-4 inline mr-1" />
                         归档
                     </a>
                     <a href="/search" class="ml-5 no-underline hover:text-ink">
+                        <Search class="size-4 inline mr-1" />
                         搜索
                     </a>
                     <a href="/about" class="ml-5 no-underline hover:text-ink">
+                        <Info class="size-4 inline mr-1" />
                         关于
                     </a>
                 </nav>
@@ -104,7 +105,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
             <slot />
         </main>
 
-        <footer class="mx-auto gnc-container px-5 pb-12 pt-6 text-dim flex flex-col items-center border-t border-line">
+        <footer class="mx-auto gnc-container px-5 pb-12 pt-6 text-dim flex flex-col items-center">
             <img
                 src="/logo-seal-stylized.svg"
                 alt="GalNet.cn logo"
@@ -132,9 +133,13 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
                 下分享。
             </p>
             <p class="text-sm">
-                <a href="/rss.xml" class="underline">RSS</a>
-                <span class="mx-2 opacity-40">·</span>
-                <a href="/api" class="underline">API</a>
+                <a href="/rss.xml" class="underline">
+                    RSS Feed
+                </a>
+                <span> ／ </span>
+                <a href="/api" class="underline">
+                    API 文档
+                </a>
             </p>
             <Clock />
         </footer>
