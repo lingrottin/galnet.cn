@@ -70,7 +70,9 @@ SQLite 的内置 tokenizer 对中文都不够用：`unicode61` 把汉字串当�
 
 单字查询无法用 bigram 表示，回落到 LIKE 全扫（2.86 ms）。
 
-**英文目前搜不到中文正文。** `content_en` 在库里（3,490 篇、4.0M 字符）但没有进 `articles_fts`：`/search?q=Thargoid` 返回 0，`/search?q=塔族` 返回 50（上限）。`/api/articles?q=` 里的 LIKE 分支虽然带了 `content_en`，但拉丁查询不会走到那个分支，同样失败。
+**英文走另一张索引。** 查询里没有汉字就判为英文，交给 `en_fts`——一张普通的 `unicode61` FTS5 表，只收 `title_en` 和 `content_en`。英文有空格，标准 tokenizer 就够用，不需要 bigram。查询词加前缀通配（`"thargoid"*`），所以 `Thargoid` 命中 `Thargoids`、`engineer` 命中 `Engineers`，不必维护词典。代价是 `war` 也会命中 `warship`。
+
+中英两路不合并排序：bm25 分数按索引各自计算，跨索引不可比。分流按整条查询判断，一次搜索永远只走一条路径。
 
 ## 开发
 

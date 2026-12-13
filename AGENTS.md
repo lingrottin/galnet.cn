@@ -47,9 +47,10 @@ SQLite 自带的 FTS5 tokenizer 对中文都不够用，且不报错：`unicode6
 
 - 单字查询无法表示成 bigram，`needsLikeFallback` 会把它丢给 LIKE 全扫。
 - `makeSnippet` 不能用 FTS5 的 `snippet()`——索引里是 bigram，会输出乱码。摘要从句 `content_zh` 现切。
-- **英文搜不到中文正文。** `content_en` 在库里（有 4.0M 字符）但**没有进索引**；搜 `Thargoid` 返回 0，搜 `塔族` 返回 50。这是已知缺口。
+- 英文走独立的 `en_fts`（0004 migration）：普通的 `unicode61` 索引，只收 `title_en` / `content_en`。路由规则是**查询里没有汉字就当英文**（`isLatinQuery`），中英不并行、不合并排序——bm25 分数跨索引不可比。
+- 英文查询加前缀通配 `"word"*`，覆盖复数与变形（`Thargoid` → `Thargoids`）。不加就搜不到，这是最常见的失败。
 
-不要为了「顺手支持英文」去加一个 tokenizer、或把 `content_en` 塞进 `articles_fts` 而不重建索引——改动必须连带 `encodeQuery` 的语句构造、`upsertArticle` 的写入顺序、以及 17 MB 的 `import.sql`。
+改索引时三处写入点都要同步：`scripts/import.ts`、`src/lib/pipeline/db.ts` 的 `publish`、`src/lib/search.ts` 的 `upsertArticle`。FTS5 不能在原表上改列，只能整表重建。
 
 ## 写作约定
 
