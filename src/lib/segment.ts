@@ -105,6 +105,51 @@ export function encodeQuery(query: string): string | null {
   return phrases.length ? phrases.join(" AND ") : null;
 }
 
+/**
+ * True when a query should be answered by the English index instead.
+ *
+ * The split is by script, not by language: a query containing no Han character
+ * is treated as English. That is right for "Thargoid", "Aegis Core" and
+ * "HIP 18843", and wrong only for Chinese written in pinyin, which this archive
+ * does not support anyway.
+ *
+ * Checking the whole query rather than each term keeps the decision cheap and
+ * the result predictable: a search never mixes two indexes.
+ */
+export function isLatinQuery(query: string): boolean {
+  return !HAN.test(query) && /[A-Za-z0-9]/.test(query);
+}
+
+/**
+ * The words of a Latin query, lowercased, for highlighting.
+ *
+ * Separate from `encodeEnglishQuery` because highlighting wants the word as
+ * typed, while the expression wants a prefix wildcard.
+ */
+export function latinTerms(query: string): string[] {
+  return (query.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(Boolean);
+}
+
+/**
+ * Turn a Latin query into an FTS5 expression against `en_fts`.
+ *
+ * Every word becomes a prefix phrase (`"thargoid"*`). `unicode61` does no
+ * stemming, so without the wildcard "Thargoid" misses "Thargoids" and
+ * "engineer" misses "Engineers" — the two commonest ways a search fails here.
+ * The trade is that "war" also matches "warship"; bm25 still ranks the exact
+ * word first, and this is what a search box is normally expected to do.
+ *
+ * Words are ANDed rather than phrase-matched. "Federal Corvette" is a
+ * designation, and AND would over-match, but so does every multi-word query on
+ * a site without a phrase syntax; requiring adjacency would instead break the
+ * far more common case of two separate relevant words.
+ */
+export function encodeEnglishQuery(query: string): string | null {
+  const terms = latinTerms(query);
+  if (!terms.length) return null;
+  return terms.map((w) => `"${w.replace(/"/g, '""')}"*`).join(" AND ");
+}
+
 /** True when a query must be answered by LIKE instead of the FTS index. */
 export function needsLikeFallback(query: string): boolean {
   const words = query.trim().split(/\s+/).filter(Boolean);

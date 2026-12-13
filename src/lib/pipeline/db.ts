@@ -195,6 +195,21 @@ export async function publish(
     .prepare(`INSERT INTO articles_fts (id, title_seg, body_seg) VALUES (?, ?, ?)`)
     .bind(id, encodeIndex(row.t), encodeIndex(row.c))
     .run();
+
+  // The English original is already in the row — it arrived with the body, not
+  // with the translation — so the English index is filled from the base table
+  // rather than from a parameter, and it keeps working for a re-publish.
+  const en = await db
+    .prepare(`SELECT title_en AS t, content_en AS c FROM articles WHERE id = ?`)
+    .bind(id)
+    .first<{ t: string; c: string }>();
+  if (!en) return;
+
+  await db.prepare(`DELETE FROM en_fts WHERE id = ?`).bind(id).run();
+  await db
+    .prepare(`INSERT INTO en_fts (id, title_en, body_en) VALUES (?, ?, ?)`)
+    .bind(id, en.t, en.c ?? "")
+    .run();
 }
 
 /** Give up on an article, keeping the reason. */

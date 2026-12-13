@@ -184,7 +184,25 @@ export async function listArticles(
 
 /** Bigram search ids, newest first, capped. */
 async function searchIds(db: D1Database, query: string, cap: number): Promise<string[]> {
-  const { encodeQuery, needsLikeFallback } = await import("../segment.ts");
+  const { encodeEnglishQuery, encodeQuery, isLatinQuery, needsLikeFallback } = await import(
+    "../segment.ts"
+  );
+
+  // Same split as the site: no Han character means English, and English has its
+  // own index. Without this the API could only answer a Latin query with LIKE.
+  if (isLatinQuery(query)) {
+    const expr = encodeEnglishQuery(query);
+    if (!expr) return [];
+    const { results } = await db
+      .prepare(
+        `SELECT f.id FROM en_fts f JOIN articles a ON a.id = f.id
+         WHERE en_fts MATCH ? AND a.status = 'published'
+         ORDER BY a.published DESC LIMIT ?`,
+      )
+      .bind(expr, cap)
+      .all<{ id: string }>();
+    return (results ?? []).map((r) => r.id);
+  }
 
   if (needsLikeFallback(query)) {
     const pattern = `%${query.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;

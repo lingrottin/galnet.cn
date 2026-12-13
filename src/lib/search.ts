@@ -5,7 +5,14 @@
  * but is never read back: results are fetched from `articles` and snippets are
  * built from the original Chinese. That is the reason bodies live twice.
  */
-import { encodeIndex, encodeQuery, needsLikeFallback } from "./segment.ts";
+import {
+  encodeEnglishQuery,
+  encodeIndex,
+  encodeQuery,
+  isLatinQuery,
+  latinTerms,
+  needsLikeFallback,
+} from "./segment.ts";
 
 export interface SearchHit {
   id: string;
@@ -107,6 +114,11 @@ export async function search(db: D1Database, query: string): Promise<SearchHit[]
       /[A-Za-z0-9][A-Za-z0-9'’._-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’._-]*)*|[\u3400-\u4dbf\u4e00-\u9fff]+/g,
     ) ?? [];
 
+  // English goes to its own index. The two indexes cannot be merged into one
+  // result list: bm25 scores are computed per index and are not comparable
+  // across them, so mixing would need a normalisation nobody can justify.
+  if (isLatinQuery(trimmed)) return searchEnglish(db, trimmed);
+
   if (needsLikeFallback(trimmed)) {
     const rows = await likeScan(db, trimmed, terms);
     return rows.map((r) => ({ ...toHit(r), snippet: makeSnippet(r.content_zh, terms) }));
@@ -130,6 +142,52 @@ export async function search(db: D1Database, query: string): Promise<SearchHit[]
     .all<Row>();
 
   return (results ?? []).map((r) => ({ ...toHit(r), snippet: makeSnippet(r.content_zh, terms) }));
+}
+
+/**
+ * Search the English originals.
+ *
+ * Separate from the Chinese path because the index is a different table with a
+ * different tokenization, and because the snippet has to come from
+ * `content_en` rather than `content_zh` — the match is on the original, so the
+ * Chinese rendering has no reason to contain the query at all.
+ *
+ * Rows still come from `articles`, so the visibility predicate and the display
+ * fields stay the single source they are everywhere else.
+ */
+async function searchEnglish(db: D1Database, query: string): Promise<SearchHit[]> {
+  const expr = encodeEnglishQuery(query);
+  if (!expr) return [];
+
+  const { results } = await db
+    .prepare(
+      `SELECT a.id, a.published, a.title_zh, a.title_en, a.content_zh,
+              bm25(en_fts, 0, 5.0, 1.0) AS score
+       FROM en_fts f
+       JOIN articles a ON a.id = f.id
+       WHERE en_fts MATCH ? AND a.status = 'published'
+       ORDER BY score
+       LIMIT ?`,
+    )
+    .bind(expr, MAX_HITS)
+    .all<Row>();
+
+  // Highlight on the English body, which is what was searched.
+  const { results: bodies } = await db
+    .prepare(
+      `SELECT id, content_en FROM articles
+       WHERE id IN (${(results ?? []).map(() => "?").join(", ") || "NULL"})`,
+    )
+    .bind(...(results ?? []).map((r) => r.id))
+    .all<{ id: string; content_en: string }>();
+
+  const byId = new Map((bodies ?? []).map((r) => [r.id, r.content_en]));
+  const terms = latinTerms(query);
+
+  return (results ?? []).map((r) => ({
+    ...toHit(r),
+    snippet: makeSnippet(byId.get(r.id) ?? "", terms),
+  }));
 }
 
 async function likeScan(db: D1Database, query: string, _terms: string[]): Promise<Row[]> {
@@ -176,6 +234,8 @@ export async function upsertArticle(
     titleEn: string;
     titleZh: string;
     contentZh: string;
+    /** The Frontier original. Indexed separately for English search. */
+    contentEn?: string | null;
     contentEnChars: number;
     imageKey?: string | null;
     status?: string;
@@ -223,5 +283,12 @@ export async function upsertArticle(
   await db
     .prepare(`INSERT INTO articles_fts (id, title_seg, body_seg) VALUES (?, ?, ?)`)
     .bind(a.id, encodeIndex(a.titleZh), encodeIndex(a.contentZh))
+    .run();
+
+  // The English index, same delete-then-insert order and for the same reason.
+  await db.prepare(`DELETE FROM en_fts WHERE id = ?`).bind(a.id).run();
+  await db
+    .prepare(`INSERT INTO en_fts (id, title_en, body_en) VALUES (?, ?, ?)`)
+    .bind(a.id, a.titleEn, a.contentEn ?? "")
     .run();
 }

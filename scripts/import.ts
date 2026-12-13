@@ -94,6 +94,7 @@ async function main(): Promise<void> {
     // uploaded script in its own — and the failure is total: the whole file is
     // rolled back and nothing is imported.
     "DELETE FROM articles_fts;",
+    "DELETE FROM en_fts;",
     "DELETE FROM articles;",
   ];
 
@@ -142,6 +143,16 @@ async function main(): Promise<void> {
     lines.push(
       `INSERT INTO articles_fts (id, title_seg, body_seg) VALUES (` +
         [q(id), q(encodeIndex(r.title_zh)), q(encodeIndex(r.content_zh))].join(", ") +
+        ");",
+    );
+
+    lines.push(
+      `INSERT INTO en_fts (id, title_en, body_en) VALUES (` +
+        [
+          q(id),
+          q(r.title_en),
+          q(english.get(r.url)?.content ?? ""),
+        ].join(", ") +
         ");",
     );
   }
