@@ -11,7 +11,17 @@ const q = (Astro.url.searchParams.get("q") ?? "").trim();
 const hits = q ? await search(env.DB, q) : [];
 ---
 
-<Layout title={q ? `搜索：${q}` : "搜索"}>
+<!--
+    `noindex` on every search page. A result page is a permutation, not a
+    document: there are unbounded numbers of them, they duplicate the articles
+    they link to, and a crawler following ?q= would spend its budget here
+    instead of on the archive.
+-->
+<Layout
+    title={q ? `搜索：${q}` : "搜索"}
+    description="在 GalNet 中文档案的全部文章里搜索，中文、英文和星系代号都能查。"
+    noindex
+>
     <h1 class="mb-4 text-4xl font-modern font-bold">搜索</h1>
 
     <form method="get" action="/search" role="search" class="my-6 flex gap-2">

@@ -13,5 +13,6 @@ declare namespace Cloudflare {
   interface Env {
     DB: D1Database;
     IMAGES: R2Bucket;
+    API_RATE_LIMITER?: RateLimit;
   }
 }

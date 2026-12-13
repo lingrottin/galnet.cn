@@ -150,9 +150,140 @@
     @apply hidden;
   }
 
-  /* 根据 Frontier 官方对 GalNet 正文的呈现，第一个段落是导语，且文字被放大为 136%，这里用 2xl 模仿他们的行为 */
-  article p:first-child {
+  /*
+   * The standfirst.
+   *
+   * Frontier renders a GalNet body's opening paragraph at 136%; 2xl approximates
+   * that. The rule only fires when the first paragraph is not also the last.
+   *
+   * About 700 archived articles are a single paragraph — a store notice, a
+   * one-line announcement. Enlarging the only paragraph does not read as a
+   * standfirst, it reads as a pull quote, and it leaves the page looking like
+   * something failed to load. `:not(:last-child)` is the entire test, and it
+   * needs no script: for a one-paragraph body the element is both the first and
+   * the last child of its parent.
+   *
+   * Scoped to the article bodies rather than to `article p` so the date line in
+   * the header and the About page's prose are not caught by it.
+   */
+  .body-zh > p:first-child:not(:last-child),
+  .body-en > p:first-child:not(:last-child) {
     @apply text-2xl;
+  }
+
+  /*
+   * Prose, for pages authored in Markdown.
+   *
+   * The article page styles its own paragraphs in the template, because it needs
+   * to interleave them with annotations. Markdown cannot carry classes, so its
+   * elements are styled here instead — the result has to look like an article
+   * body, which means matching the same measure, leading and paragraph rhythm.
+   */
+  .prose > p {
+    @apply mb-[1.15rem] mt-0;
+  }
+
+  /*
+   * The page title. Markdown has no way to mark it specially — an author writes
+   * `# 关于` and gets an h1 — so the size is set here. Everything else about it
+   * (weight, family) already comes from the surrounding page.
+   */
+  .prose > h1 {
+    @apply mb-6 mt-0 text-4xl font-bold font-modern text-ink;
+  }
+
+  .prose > :is(h2, h3) {
+    @apply font-modern font-bold text-ink;
+  }
+
+  .prose > h2 {
+    @apply mb-3 mt-10 text-2xl;
+  }
+
+  .prose > h3 {
+    @apply mb-2 mt-8 text-xl;
+  }
+
+  /*
+   * Tailwind's preflight resets `list-style` to none, so the marker utility has
+   * to be applied to the list itself — and `pl-5` alone is not enough without
+   * it, which is why the first render had indented bullets with no bullets.
+   */
+  .prose > :is(ul, ol) {
+    @apply mb-[1.15rem] mt-0 pl-6;
+  }
+
+  .prose > ul {
+    list-style-type: disc;
+  }
+
+  .prose > ol {
+    list-style-type: decimal;
+  }
+
+  .prose > ul > li::marker,
+  .prose > ol > li::marker {
+    @apply text-dim;
+  }
+
+  .prose > :is(ul, ol) > li {
+    @apply mb-1;
+  }
+
+  /* Nested lists sit inside an li, not a direct child of .prose. */
+  .prose li > :is(ul, ol) {
+    @apply mb-0 mt-1 pl-5;
+  }
+
+  .prose > blockquote {
+    @apply my-[1.15rem] border-l-2 border-line pl-4 text-dim;
+  }
+
+  .prose > hr {
+    @apply my-8 border-line;
+  }
+
+  .prose a {
+    @apply underline decoration-line underline-offset-[3px] hover:decoration-ink;
+  }
+
+  .prose code {
+    @apply rounded-sm bg-line/40 px-1 py-[0.1rem] text-[0.9em];
+  }
+
+  .prose pre {
+    @apply my-[1.15rem] overflow-x-auto rounded-sm bg-line/30 p-4;
+  }
+
+  .prose pre code {
+    @apply bg-transparent p-0;
+  }
+
+  .prose > :first-child {
+    @apply mt-0;
+  }
+
+  /*
+   * Placeholder for an article with no banner.
+   *
+   * A repeating diagonal hatch, built from the two theme tokens so it follows
+   * dark mode without a second declaration. 35 archived articles have no image,
+   * and a bare grey rectangle at the top of a card reads as a broken image
+   * rather than an editorial choice — the hatch reads as "deliberately empty".
+   */
+  .no-image {
+    @apply grid place-items-center;
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 12px,
+      var(--color-line) 12px 24px
+    );
+  }
+
+  /* The label sits on its own patch so the hatch does not run through the text. */
+  .no-image > span {
+    @apply rounded-sm bg-paper px-2 py-[0.15rem];
+    @apply text-[0.75rem] uppercase tracking-[0.08em] text-dim;
   }
 
   @media (prefers-color-scheme: light) {

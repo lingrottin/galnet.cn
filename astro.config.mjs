@@ -11,6 +11,11 @@ import tailwindcss from "@tailwindcss/vite";
 // means "prerender by default, opt out per route". Everything here opts out
 // except the handful of pages that genuinely have no data dependency.
 export default defineConfig({
+  // Absolute URLs for canonical links, the RSS feed and the sitemap. Without
+  // it Astro.site is undefined and those three emit relative paths, which are
+  // invalid in all three contexts.
+  site: "https://galnet.cn",
+
   output: "static",
   adapter: cloudflare({
     // No image service: banners are already WebP at final size, and the R2
@@ -20,6 +25,9 @@ export default defineConfig({
     imageService: undefined,
     imagesBindingName: "IMAGES_TRANSFORM",
   }),
+  // No sitemap integration. @astrojs/sitemap builds the file at build time from
+  // prerendered routes, and every page here is dynamic — the build has no D1.
+  // The sitemap is a route instead, in src/pages/sitemap.xml.ts.
   vite: {
     plugins: [tailwindcss()],
   },

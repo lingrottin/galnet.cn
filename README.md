@@ -9,11 +9,30 @@ Astro + Cloudflare Workers，数据在 D1，横幅图在 R2。文章由自动管
 ```
 src/lib/          读取层：articles、search、segment、glossary、annotate
 src/lib/pipeline/ 自动更新管线：feed、crawl、translate、gates、db
-src/pages/        首页、归档、文章页、搜索、/img
+src/lib/api/      公开 JSON API：query、ratelimit、http
+src/pages/        首页、归档、文章页、搜索、关于、API 文档、/img
+src/pages/        rss.xml、sitemap.xml、api/articles
 src/worker.ts     Worker 入口（adapter 的 fetch + 自己的 scheduled）
 migrations/       D1 schema
-scripts/          导入、上传图片
+scripts/          导入、上传图片、测试
 ```
+
+## 页面
+
+| 路径 | 内容 |
+| --- | --- |
+| `/` | 最新 10 篇 |
+| `/archive` | 按年月 |
+| `/archive/:year/:month` | 单月文章 |
+| `/article/:id` | 文章页，中英切换 |
+| `/search` | 全文搜索（`noindex`） |
+| `/about` | 关于，Markdown |
+| `/api` | API 文档，Markdown |
+| `/rss.xml` | RSS，最新 20 篇 |
+| `/sitemap.xml` | 站点地图，含图片 |
+| `/api/articles` | JSON API |
+
+`about.md` 和 `api.md` 是 Markdown，用 `src/layouts/Prose.astro`。改文案直接编辑这两个文件即可。
 
 ## 数据流
 
@@ -63,6 +82,21 @@ pnpm dev
 ```
 
 `scripts/import.ts` 输出 SQL 而不是逐条调 D1 API：整个 3,416 行导入是一条 `wrangler d1 execute --file`，而不是 3,416 次往返。
+
+## 对外接口
+
+`/api/articles` 提供中英文文章，JSON，游标分页，每分钟 60 次请求。文档在 `/api`。
+
+限速用 Workers 的 rate-limit 绑定，按边缘节点分别计数——实际额度比 60 高一到几倍，这是有意的：它防的是有人循环抽干 3,416 篇，不是做付费配额。不用 D1 计数，因为那会让每次读取都变成一次写入。
+
+## SEO
+
+- 每页有自己的 `<meta name="description">`；文章页取正文首段
+- `canonical` 与 `og:url` 用 `Astro.site`
+- 文章页有 `og:image`，指向 R2 里的横幅
+- `/search` 是 `noindex`
+- `robots.txt` 排除 `/search?` 和 `/api/`
+- sitemap 是动态路由（`src/pages/sitemap.xml.ts`），因为构建时没有 D1
 
 ## 部署
 

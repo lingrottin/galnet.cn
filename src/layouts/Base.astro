@@ -8,15 +8,28 @@ import Clock from "../components/Clock.astro";
 import "../styles/app.css";
 
 interface Props {
-    title: string;
-    description?: string;
-    /** Set on article pages so the OG title is the article, not the site. */
-    ogType?: "website" | "article";
+  title: string;
+  /** The page's search-result blurb. Omitted only on pages that are not indexed. */
+  description?: string;
+  /** Set on article pages so the OG title is the article, not the site. */
+  ogType?: "website" | "article";
+  /** Suppresses indexing for pages that have no standalone value. */
+  noindex?: boolean;
+  /** Absolute URL of a representative image, for the social card. */
+  image?: string;
 }
 
-const { title, description = "Elite Dangerous GalNet 中文档案", ogType = "website" } = Astro.props;
+const {
+  title,
+  description = "Elite Dangerous 的 GalNet 新闻中文档案，收录 3301 年至今的全部文章，中英对照，可搜索、可按年月浏览。",
+  ogType = "website",
+  noindex = false,
+  image,
+} = Astro.props;
+
 const siteName = "GalNet 中文档案";
 const fullTitle = title === siteName ? title : `${title} — ${siteName}`;
+const canonical = new URL(Astro.url.pathname, Astro.site);
 ---
 
 <!doctype html>
@@ -26,10 +39,35 @@ const fullTitle = title === siteName ? title : `${title} — ${siteName}`;
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{fullTitle}</title>
         <meta name="description" content={description} />
+        <link rel="canonical" href={canonical} />
+        {noindex && <meta name="robots" content="noindex" />}
+
         <meta property="og:title" content={fullTitle} />
         <meta property="og:description" content={description} />
         <meta property="og:type" content={ogType} />
+        <meta property="og:site_name" content={siteName} />
+        <meta property="og:locale" content="zh_CN" />
+        <meta property="og:url" content={canonical} />
+
+        {image && <meta property="og:image" content={image} />}
+        <meta name="twitter:card" content={image ? "summary_large_image" : "summary"} />
+        {image && <meta name="twitter:image" content={image} />}
+        <meta
+            name="twitter:title"
+            content={fullTitle}
+        />
+        <meta name="twitter:description" content={description} />
+        <meta name="theme-color" content="#fdfdfc" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#1a1a19" media="(prefers-color-scheme: dark)" />
+
         <link rel="icon" type="image/svg+xml" href="/logo-seal-unstylized.svg" />
+        <link
+            rel="alternate"
+            type="application/rss+xml"
+            title={siteName}
+            href={new URL("/rss.xml", Astro.site)}
+        />
+        <slot name="head" />
     </head>
     <body class="bg-paper text-ink font-sans leading-[1.75] antialiased">
         <header class="bg-black/5 dark:bg-black">
@@ -54,6 +92,9 @@ const fullTitle = title === siteName ? title : `${title} — ${siteName}`;
                     </a>
                     <a href="/search" class="ml-5 no-underline hover:text-ink">
                         搜索
+                    </a>
+                    <a href="/about" class="ml-5 no-underline hover:text-ink">
+                        关于
                     </a>
                 </nav>
             </div>
@@ -89,6 +130,11 @@ const fullTitle = title === siteName ? title : `${title} — ${siteName}`;
                     Creative Commons BY-NC-ND 4.0
                 </a>{" "}
                 下分享。
+            </p>
+            <p class="text-sm">
+                <a href="/rss.xml" class="underline">RSS</a>
+                <span class="mx-2 opacity-40">·</span>
+                <a href="/api" class="underline">API</a>
             </p>
             <Clock />
         </footer>

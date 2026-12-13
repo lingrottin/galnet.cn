@@ -1,0 +1,42 @@
+---
+/**
+ * Prose layout.
+ *
+ * Wraps Base for pages whose content is Markdown rather than a template. Kept
+ * separate so `Base` stays about the page shell and this stays about the
+ * reading measure: the About page is prose, and it should be set exactly like
+ * an article body rather than with a second, slightly different set of rules.
+ *
+ * A markdown page opts in with `layout: ../layouts/Prose.astro` and a
+ * `title:`/`description:` pair in its frontmatter; nothing else is needed.
+ */
+import Base from "./Base.astro";
+
+/**
+ * Markdown layouts receive the whole collection entry as props, not the
+ * frontmatter keys flattened onto it: `Astro.props.title` is undefined and the
+ * title lives at `Astro.props.frontmatter.title`. Written this way because
+ * spreading `...Astro.props.frontmatter` read as if it worked — the page
+ * rendered, the body was right, and only the <title> said "undefined".
+ *
+ * `content` is the same object with the same keys, so either is usable; the
+ * frontmatter is the one that means "what the author wrote".
+ */
+interface Props {
+  frontmatter?: { title?: string; description?: string };
+  /** Present on markdown routes; used to fall back for `title`. */
+  title?: string;
+}
+
+const frontmatter = Astro.props.frontmatter ?? {};
+const title = frontmatter.title ?? Astro.props.title ?? "GalNet 中文档案";
+const description = frontmatter.description;
+---
+
+<Base title={title} description={description}>
+    <!-- `text-body`, not `text-ink`: this is long-form reading, and the two
+         tokens differ in dark mode for exactly that reason. -->
+    <article class="prose text-body">
+        <slot />
+    </article>
+</Base>

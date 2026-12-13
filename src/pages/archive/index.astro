@@ -15,7 +15,10 @@ for (const m of months) {
 }
 ---
 
-<Layout title="归档">
+<Layout
+    title="归档"
+    description="按游戏内年份和月份浏览 GalNet 中文档案的全部文章，3301 年至 3312 年，每月篇数与日期一览。"
+>
     <h1 class="mb-8 text-4xl font-modern font-bold">归档</h1>
     {[...byYear].map(([year, list]) => (
         <section class="mb-6 font-modern border-t border-line">

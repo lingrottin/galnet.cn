@@ -73,8 +73,14 @@ export async function listByMonth(
   // `published` is 'YYYY-MM-DD', so a prefix range uses the index and avoids
   // substr() — which would force a scan and, worse, would not be sargable on
   // the (status, published) index.
-  const from = `${year}-${month}-01`;
-  const to = `${year}-${month}-32`;
+  //
+  // The month is zero-padded here rather than at the call sites because the URL
+  // carries whatever the reader typed: /archive/3305/5 is a reasonable thing to
+  // ask for, and `'3305-5-01'` sorts after every `'3305-05-*'` row, so the range
+  // matched nothing and the page said the month was empty.
+  const mm = month.padStart(2, "0");
+  const from = `${year}-${mm}-01`;
+  const to = `${year}-${mm}-32`;
   const { results } = await db
     .prepare(
       `SELECT ${SUMMARY_COLUMNS} FROM articles

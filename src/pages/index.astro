@@ -20,7 +20,16 @@ const [recent, updatedAt] = await Promise.all([listRecent(env.DB, 10), lastUpdat
 const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
 ---
 
-<Layout title="GalNet 中文档案">
+<!--
+    The home page's description is the site's default one, expanded: it is the
+    string a search engine shows for the site as a whole, so it carries what a
+    visitor cannot see from the title — the coverage, the two languages, and
+    the fact that it is searchable.
+-->
+<Layout
+    title="GalNet 中文档案"
+    description="Elite Dangerous 的 GalNet 宇宙新闻中文档案：从 3301 年第一期到最新一期，共 3,416 篇文章，中英双语对照，支持全文搜索与按年月浏览。译自 Frontier 官方原文，由语言模型逐篇翻译，术语统一。"
+>
     <h1 class="mb-3 text-4xl font-modern font-bold">GalNet 中文档案</h1>
     {updatedAt && (
         <div class="font-modern text-dim">
@@ -35,8 +44,8 @@ const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
                     href={`/article/${a.id}`}
                     class="flex flex-col lg:flex-row gap-4 no-underline group"
                 >
-                    <div class="overflow-hidden bg-line/30 lg:w-96 lg:h-72 lg:shrink-0">
-                        {a.imageKey && (
+                    <div class="no-image overflow-hidden aspect-[4/3] lg:aspect-auto lg:w-96 lg:h-72 lg:shrink-0">
+                        {a.imageKey ? (
                             <img
                                 src={`/img/${a.imageKey}`}
                                 alt="Usually meaningless picture attached to the article for some atmosphere"
@@ -44,6 +53,8 @@ const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
                                 decoding="async"
                                 class="h-full w-full object-cover hover:brightness-[1.075] hover:scale-105 transition-all duration-250"
                             />
+                        ) : (
+                            <span>无图片</span>
                         )}
                     </div>
                     <div class="min-w-0 flex-1">

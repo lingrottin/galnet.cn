@@ -55,6 +55,19 @@ export default defineConfig({
       QWEN_API_KEY: bindings.secret(),
       QWEN_BASE_URL: bindings.secret(),
       TRANSLATE_MODEL: bindings.secret(),
+
+      /**
+       * The public API's rate limiter.
+       *
+       * 60 requests per minute per client. The binding counts per Cloudflare
+       * location rather than globally, so the real ceiling is higher — which is
+       * the intended trade for an unauthenticated read-only endpoint. See
+       * src/lib/api/ratelimit.ts.
+       */
+      API_RATE_LIMITER: bindings.rateLimit({
+        namespace: "galnet-api",
+        simple: { limit: 60, period: 60 },
+      }),
     },
   },
 });

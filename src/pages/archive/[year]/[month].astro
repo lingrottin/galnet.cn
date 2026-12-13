@@ -12,7 +12,10 @@ const articles = await listByMonth(env.DB, year!, month!);
 const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
 ---
 
-<Layout title={`${year} 年 ${Number(month)} 月归档`}>
+<Layout
+    title={`${year} 年 ${Number(month)} 月归档`}
+    description={`GalNet 中文档案 ${year} 年 ${Number(month)} 月的全部文章，共 ${articles.length} 篇，中英对照。`}
+>
     <h1 class="mb-4 text-4xl font-modern font-bold">
         归档 ／ {year} 年 {Number(month)} 月
     </h1>
@@ -25,8 +28,8 @@ const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
                     href={`/article/${a.id}`}
                     class="flex flex-col lg:flex-row gap-4 no-underline group"
                 >
-                    <div class="overflow-hidden bg-line/30 lg:w-96 lg:h-72 lg:shrink-0">
-                        {a.imageKey && (
+                    <div class="no-image overflow-hidden aspect-[4/3] lg:aspect-auto lg:w-96 lg:h-72 lg:shrink-0">
+                        {a.imageKey ? (
                             <img
                                 src={`/img/${a.imageKey}`}
                                 alt=""
@@ -34,6 +37,8 @@ const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
                                 decoding="async"
                                 class="h-full w-full object-cover hover:brightness-[1.075] hover:scale-105 transition-all duration-250"
                             />
+                        ) : (
+                            <span>无图片</span>
                         )}
                     </div>
                     <div class="min-w-0 flex-1">
