@@ -38,23 +38,23 @@ GalNet 中文档案的每日更新。Cron 触发 → 读 RSS 发现新文章 →
 
 ```bash
 # 一次性
-wrangler d1 create galnet          # 记下 id，填进 .env 的 GALNET_D1_ID
+wrangler d1 create galnet          # id 写进 cloudflare.config.ts
 wrangler r2 bucket create galnet-images
 pnpm db:remote                     # 应用 migrations
 node scripts/import.ts --src ../GalNet-crawl --out import.sql
 wrangler d1 execute galnet --remote --file=import.sql
-pnpm images                        # 118 张图进 R2
+pnpm images                        # 横幅图进 R2
 
-# secrets
-wrangler secret put QWEN_API_KEY
-wrangler secret put QWEN_BASE_URL   # 可选
-wrangler secret put TRANSLATE_MODEL # 可选
+# secret（唯一一个）
+wrangler secret put QWEN_API_KEY --name galnet-cn
 
 # 发布
-pnpm deploy
+./node_modules/.bin/cf deploy
 ```
 
-Cron 是每 3 小时（`0 */3 * * *`，UTC）。比 feed 的变化频率密得多，目的不是降低延迟，而是让一次失败的 pass 在人类尺度内被重试。
+是 `cf`，不是 `wrangler deploy`：后者拒绝在 `@cloudflare/vite-plugin` 项目里运行。`cf deploy` 不读 `.env`，所以 D1 和 `SESSION` KV 的 id 写死在 `cloudflare.config.ts` 里。`QWEN_BASE_URL` / `TRANSLATE_MODEL` 是普通变量（`bindings.text`），不是 secret——声明成 secret 会让部署因「未设置」而失败。
+
+限速绑定的 `namespace` 只要账户内唯一，取了个固定数字（`"41020"`）；字符串会被 API 拒绝。
 
 ## 观测
 

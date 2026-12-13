@@ -1,6 +1,6 @@
 # galnet.cn
 
-Elite Dangerous 的 GalNet 新闻中文档案。约 3,400 篇，跨游戏内 3301–3312 年。
+Elite Dangerous 的 GalNet 新闻中文档案。约 3,490 篇，跨游戏内 3301–3312 年。
 
 Astro + Cloudflare Workers，数据在 D1，横幅图在 R2。文章由自动管线持续追加入库，见 [README-pipeline.md](README-pipeline.md)。
 
@@ -70,6 +70,8 @@ SQLite 的内置 tokenizer 对中文都不够用：`unicode61` 把汉字串当�
 
 单字查询无法用 bigram 表示，回落到 LIKE 全扫（2.86 ms）。
 
+**英文目前搜不到中文正文。** `content_en` 在库里（3,490 篇、4.0M 字符）但没有进 `articles_fts`：`/search?q=Thargoid` 返回 0，`/search?q=塔族` 返回 50（上限）。`/api/articles?q=` 里的 LIKE 分支虽然带了 `content_en`，但拉丁查询不会走到那个分支，同样失败。
+
 ## 开发
 
 ```bash
@@ -77,17 +79,21 @@ pnpm install
 pnpm db:local          # 应用 migrations 到本地 D1
 pnpm images:local      # 图片进本地 R2
 node scripts/import.ts --src ../GalNet-crawl --out import.sql
-wrangler d1 execute galnet --local --persist-to .cloudflare/state --file=import.sql
+pnpm import:local      # import.sql 打进本地 D1
 pnpm dev
 ```
 
-`scripts/import.ts` 输出 SQL 而不是逐条调 D1 API：整个 3,416 行导入是一条 `wrangler d1 execute --file`，而不是 3,416 次往返。
+`scripts/import.ts` 输出 SQL 而不是逐条调 D1 API：整个 3,490 行导入是一条 `wrangler d1 execute --file`，而不是 3,490 次往返。
+
+`wrangler d1 execute --local` 在本项目里不工作：wrangler 4 只读 `wrangler.jsonc`，而绑定在 `cloudflare.config.ts` 里，它会报「Couldn't find a D1 DB with the name or binding 'galnet'」。`scripts/import-local.ts` 直接开 `.cloudflare/state/v3/d1/` 下的 sqlite 文件，避开这一点。
 
 ## 对外接口
 
 `/api/articles` 提供中英文文章，JSON，游标分页，每分钟 60 次请求。文档在 `/api`。
 
-限速用 Workers 的 rate-limit 绑定，按边缘节点分别计数——实际额度比 60 高一到几倍，这是有意的：它防的是有人循环抽干 3,416 篇，不是做付费配额。不用 D1 计数，因为那会让每次读取都变成一次写入。
+限速用 Workers 的 rate-limit 绑定，按边缘节点分别计数——实际额度比 60 高一到几倍，这是有意的：它防的是有人循环抽干 3,490 篇，不是做付费配额。不用 D1 计数，因为那会让每次读取都变成一次写入。
+
+`namespace` 只要在 Cloudflare 账户内唯一即可，取了个固定数字（`"41020"`）；用字符串会被 API 拒绝（`[10021] must have valid namespace_id`）。
 
 ## SEO
 
@@ -100,4 +106,18 @@ pnpm dev
 
 ## 部署
 
-见 [README-pipeline.md](README-pipeline.md)。
+```bash
+./node_modules/.bin/cf deploy
+```
+
+是 `cf`，不是 `wrangler deploy`——后者会拒绝在 `@cloudflare/vite-plugin` 项目里运行（「It looks like you've run wrangler deploy in a project that builds for the Cloudflare CLI (cf)」）。
+
+`cf deploy` **不读 `.env`**，所以 `cloudflare.config.ts` 里 D1 id 和 `SESSION` KV id 都是写死的（都是公开标识，不是密钥）。唯一需要事先设置的 secret 是 `QWEN_API_KEY`：
+
+```bash
+wrangler secret put QWEN_API_KEY --name galnet-cn
+```
+
+`SESSION` 的 id 必须固定：adapter 会自动创建 namespace，但第二次部署会因「同名已存在」失败（`[10014]`）。
+
+一次性初始化见 [README-pipeline.md](README-pipeline.md)。
