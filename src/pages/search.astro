@@ -1,0 +1,54 @@
+---
+import { env } from "cloudflare:workers";
+import Layout from "../layouts/Base.astro";
+import { search } from "../lib/search.ts";
+
+export const prerender = false;
+
+// Query comes from the URL, not a form action, so a result page is shareable
+// and the back button works.
+const q = (Astro.url.searchParams.get("q") ?? "").trim();
+const hits = q ? await search(env.DB, q) : [];
+---
+
+<Layout title={q ? `搜索：${q}` : "搜索"}>
+  <h1>搜索</h1>
+
+  <form method="get" action="/search" role="search">
+    <input
+      type="search"
+      name="q"
+      value={q}
+      placeholder="塔族、HIP 18843、参议员 帕特雷乌斯…"
+      autofocus
+      aria-label="搜索文章"
+    />
+    <button type="submit">搜索</button>
+  </form>
+
+  {q && (
+    <p class="lede">
+      “{q}” 找到 {hits.length} 篇
+    </p>
+  )}
+
+  <ul class="results">
+    {
+      hits.map((h) => (
+        <li>
+          <a href={`/article/${h.id}`}>{h.titleZh}</a>
+          <time datetime={h.published}>{h.published}</time>
+          {/* Generated from the stored original, not the FTS index — the index
+              holds bigrams and would read as gibberish. */}
+          <p class="snippet" set:html={h.snippet} />
+        </li>
+      ))
+    }
+  </ul>
+
+  {q && hits.length === 0 && (
+    <p class="empty">
+      没有匹配。搜索按整词匹配，试试更短的词，或直接浏览<a href="/archive">归档</a>。
+    </p>
+  )}
+</Layout>

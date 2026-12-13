@@ -1,0 +1,50 @@
+---
+import { env } from "cloudflare:workers";
+import Layout from "../../layouts/Base.astro";
+import { getArticle, getNeighbours } from "../../lib/articles.ts";
+
+export const prerender = false;
+
+const { id } = Astro.params;
+const article = id ? await getArticle(env.DB, id) : null;
+if (!article) {
+  return Astro.redirect("/404");
+}
+
+const { prev, next } = await getNeighbours(env.DB, article);
+
+// A published article never changes, so the rendered page can be cached hard.
+// Re-translation is the only event that invalidates it — and that bumps
+// `updated_at`, which a future purge step keys on.
+Astro.response.headers.set(
+  "Cache-Control",
+  "public, max-age=300, s-maxage=31536000, stale-while-revalidate=86400",
+);
+
+// Paragraphs are separated by a blank line, per the renderer contract.
+const paragraphs = article.contentZh.split(/\n\s*\n/).filter((p) => p.trim());
+const imageUrl = article.imageKey ? `/img/${article.imageKey}` : null;
+---
+
+<Layout title={article.titleZh} ogType="article">
+  <article>
+    <header>
+      <h1>{article.titleZh}</h1>
+      <p class="meta">
+        <time datetime={article.published}>{article.published}</time>
+        {article.titleEn !== article.titleZh && <span class="en">{article.titleEn}</span>}
+      </p>
+    </header>
+
+    {imageUrl && <img src={imageUrl} alt="" class="banner" loading="lazy" />}
+
+    <div class="body">
+      {paragraphs.map((p) => <p>{p}</p>)}
+    </div>
+
+    <footer class="article-nav">
+      {prev ? <a href={`/article/${prev.id}`}>← {prev.titleZh}</a> : <span />}
+      {next ? <a href={`/article/${next.id}`} class="next">{next.titleZh} →</a> : <span />}
+    </footer>
+  </article>
+</Layout>

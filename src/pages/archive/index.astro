@@ -1,0 +1,35 @@
+---
+import { env } from "cloudflare:workers";
+import Layout from "../../layouts/Base.astro";
+import { listMonths } from "../../lib/articles.ts";
+
+export const prerender = false;
+
+const months = await listMonths(env.DB);
+
+// Group by year, preserving the descending order the query already produced.
+const byYear = new Map<string, { month: string; count: number }[]>();
+for (const m of months) {
+  if (!byYear.has(m.year)) byYear.set(m.year, []);
+  byYear.get(m.year)!.push({ month: m.month, count: m.count });
+}
+---
+
+<Layout title="归档">
+  <h1>归档</h1>
+  {[...byYear].map(([year, list]) => (
+    <section class="year">
+      <h2>{year}</h2>
+      <ul class="months">
+        {list.map((m) => (
+          <li>
+            <a href={`/archive/${year}/${m.month}`}>
+              {year} 年 {Number(m.month)} 月
+            </a>
+            <span class="count">{m.count}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ))}
+</Layout>

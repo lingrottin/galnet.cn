@@ -1,0 +1,28 @@
+---
+import { env } from "cloudflare:workers";
+import Layout from "../../../layouts/Base.astro";
+import { listByMonth } from "../../../lib/articles.ts";
+
+export const prerender = false;
+
+const { year, month } = Astro.params;
+const articles = await listByMonth(env.DB, year!, month!);
+---
+
+<Layout title={`${year} 年 ${Number(month)} 月`}>
+  <h1>{year} 年 {Number(month)} 月</h1>
+  <p class="lede">{articles.length} 篇</p>
+
+  <ul class="articles">
+    {
+      articles.map((a) => (
+        <li>
+          <a href={`/article/${a.id}`}>{a.titleZh}</a>
+          <time datetime={a.published}>{a.published.slice(8)}</time>
+        </li>
+      ))
+    }
+  </ul>
+
+  <p><a href="/archive">← 返回归档</a></p>
+</Layout>

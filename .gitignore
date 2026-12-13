@@ -1,0 +1,22 @@
+# Build output and generated state.
+.cloudflare/
+.astro/
+dist/
+node_modules/
+
+# The import SQL is generated from GalNet-crawl by scripts/import.ts and is
+# 12 MB of one INSERT per article. Regenerating it is one command.
+import.sql
+
+# Local D1 and R2 state lives here when running under the Vite plugin.
+.wrangler/
+
+# Secrets.
+.dev.vars
+.env
+.env.*
+!.env.example
+
+# Editor / OS.
+.DS_Store
+*.swp

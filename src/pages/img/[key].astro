@@ -1,0 +1,35 @@
+---
+/**
+ * Banner images from R2.
+ *
+ * Proxied rather than served from a public bucket so the cache headers are
+ * under our control, and so a key can be validated before it reaches the
+ * bucket. Keys are SHA-256 hex, so the object for a given URL can never change
+ * — which is what makes `immutable` correct rather than optimistic.
+ */
+import { env } from "cloudflare:workers";
+
+export const prerender = false;
+
+const { key } = Astro.params;
+
+// Guard before touching R2: a key is exactly 64 hex characters. Without this
+// check an arbitrary path would become a bucket lookup.
+if (!key || !/^[0-9a-f]{64}$/.test(key)) {
+  return new Response("Not found", { status: 404 });
+}
+
+const object = await env.IMAGES.get(key);
+
+if (!object) {
+  return new Response("Not found", { status: 404 });
+}
+
+const headers = new Headers();
+object.writeHttpMetadata(headers);
+headers.set("etag", object.httpEtag);
+headers.set("Cache-Control", "public, max-age=31536000, immutable");
+headers.set("Content-Type", object.httpMetadata?.contentType ?? "image/webp");
+
+return new Response(object.body, { headers });
+---

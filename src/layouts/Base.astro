@@ -1,0 +1,51 @@
+---
+/**
+ * The single layout. Deliberately plain: this is a reading site, and the
+ * archive is mostly text.
+ */
+interface Props {
+  title: string;
+  description?: string;
+  /** Set on article pages so the OG title is the article, not the site. */
+  ogType?: "website" | "article";
+}
+
+const { title, description = "Elite Dangerous GalNet 中文档案", ogType = "website" } = Astro.props;
+const siteName = "GalNet 中文档案";
+const fullTitle = title === siteName ? title : `${title} — ${siteName}`;
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content={ogType} />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="site">
+      <a href="/" class="brand">{siteName}</a>
+      <nav>
+        <a href="/archive">归档</a>
+        <a href="/search">搜索</a>
+      </nav>
+    </header>
+
+    <main>
+      <slot />
+    </main>
+
+    <footer class="site">
+      <p>
+        文章原文来自
+        <a href="https://www.elitedangerous.com/news/galnet" rel="noopener">Frontier Developments</a>，
+        版权归其所有。中文译文由机器生成。
+      </p>
+    </footer>
+  </body>
+</html>
