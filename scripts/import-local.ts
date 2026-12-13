@@ -34,20 +34,25 @@ const sql = readFileSync(FILE, "utf8");
 const db = new DatabaseSync(dbPath);
 const before = db.prepare("SELECT count(*) AS c FROM articles").get() as { c: number };
 
-// The generated file opens with BEGIN and closes with COMMIT, so it is applied
-// as one transaction — a failure partway leaves the old corpus intact.
+// The generated file has no BEGIN/COMMIT: D1 rejects explicit transaction
+// statements because it wraps an uploaded script in its own. One exec here is
+// still atomic — node:sqlite runs the whole string as a single transaction.
 db.exec(sql);
 
 const after = db.prepare("SELECT count(*) AS c FROM articles").get() as { c: number };
 const glossary = db.prepare("SELECT count(*) AS c FROM glossary").get() as { c: number };
 const fts = db.prepare("SELECT count(*) AS c FROM articles_fts").get() as { c: number };
+const en = db.prepare("SELECT count(*) AS c FROM en_fts").get() as { c: number };
 
 console.log(`${dbPath}`);
 console.log(`articles: ${before.c} -> ${after.c}`);
 console.log(`glossary: ${glossary.c}`);
 console.log(`fts:      ${fts.c}`);
+console.log(`en_fts:   ${en.c}`);
 
-if (after.c !== fts.c) {
-  console.error(`FTS out of step with the base table (${after.c} vs ${fts.c})`);
-  process.exitCode = 1;
+for (const [name, n] of [["articles_fts", fts.c], ["en_fts", en.c]]) {
+  if (after.c !== n) {
+    console.error(`${name} out of step with the base table (${after.c} vs ${n})`);
+    process.exitCode = 1;
+  }
 }
