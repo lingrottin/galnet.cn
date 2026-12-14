@@ -92,7 +92,9 @@ function decodeCursor(raw: string): { published: string; id: string } {
     if (!decoded.published || !decoded.id) throw new Error("missing fields");
     return { published: decoded.published, id: decoded.id };
   } catch {
-    throw new QueryError("`cursor` is not a valid cursor. Use `pagination.next` from a previous response.");
+    throw new QueryError(
+      "`cursor` is not a valid cursor. Use `pagination.next` from a previous response.",
+    );
   }
 }
 
@@ -184,9 +186,8 @@ export async function listArticles(
 
 /** Bigram search ids, newest first, capped. */
 async function searchIds(db: D1Database, query: string, cap: number): Promise<string[]> {
-  const { encodeEnglishQuery, encodeQuery, isLatinQuery, needsLikeFallback } = await import(
-    "../segment.ts"
-  );
+  const { encodeEnglishQuery, encodeQuery, isLatinQuery, needsLikeFallback } =
+    await import("../segment.ts");
 
   // Same split as the site: no Han character means English, and English has its
   // own index. Without this the API could only answer a Latin query with LIKE.
@@ -232,7 +233,11 @@ async function searchIds(db: D1Database, query: string, cap: number): Promise<st
 }
 
 /** GET /api/articles/:id */
-export async function getArticle(db: D1Database, id: string, origin: string): Promise<Response | null> {
+export async function getArticle(
+  db: D1Database,
+  id: string,
+  origin: string,
+): Promise<Response | null> {
   const row = await db
     .prepare(`SELECT ${COLUMNS} FROM articles WHERE id = ? AND status = 'published'`)
     .bind(id)

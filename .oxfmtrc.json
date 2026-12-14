@@ -1,4 +1,13 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": []
+  "ignorePatterns": [],
+  "proseWrap": "always",
+  "overrides": [
+    {
+      "files": ["**/*.zh.md"],
+      "options": {
+        "proseWrap": "preserve"
+      }
+    }
+  ]
 }

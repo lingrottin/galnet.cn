@@ -54,10 +54,18 @@ console.log("\nover the limit");
   await enforceRateLimit(req("5.6.7.8"), limiter);
   const res = await enforceRateLimit(req("5.6.7.8"), limiter);
   check("returns 429", res?.status === 429, String(res?.status));
-  check("sets Retry-After", res?.headers.get("Retry-After") === String(PERIOD), res?.headers.get("Retry-After") ?? "none");
+  check(
+    "sets Retry-After",
+    res?.headers.get("Retry-After") === String(PERIOD),
+    res?.headers.get("Retry-After") ?? "none",
+  );
   const body = (await res!.json()) as { error: { code: string; retry_after: number } };
   check("code is rate_limited", body.error.code === "rate_limited");
-  check("retry_after is the window", body.error.retry_after === PERIOD, String(body.error.retry_after));
+  check(
+    "retry_after is the window",
+    body.error.retry_after === PERIOD,
+    String(body.error.retry_after),
+  );
   check("not cached", res?.headers.get("Cache-Control") === "no-store");
 }
 
@@ -73,16 +81,16 @@ console.log("\ndistinct clients are independent");
 
 console.log("\nno binding, or a broken one");
 {
-  check("absent limiter allows everything", (await enforceRateLimit(req("1.1.1.1"), undefined)) === null);
+  check(
+    "absent limiter allows everything",
+    (await enforceRateLimit(req("1.1.1.1"), undefined)) === null,
+  );
   const broken = {
     async limit() {
       throw new Error("binding exploded");
     },
   };
-  check(
-    "a throwing limiter fails open",
-    (await enforceRateLimit(req("1.1.1.1"), broken)) === null,
-  );
+  check("a throwing limiter fails open", (await enforceRateLimit(req("1.1.1.1"), broken)) === null);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

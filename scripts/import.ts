@@ -148,11 +148,7 @@ async function main(): Promise<void> {
 
     lines.push(
       `INSERT INTO en_fts (id, title_en, body_en) VALUES (` +
-        [
-          q(id),
-          q(r.title_en),
-          q(english.get(r.url)?.content ?? ""),
-        ].join(", ") +
+        [q(id), q(r.title_en), q(english.get(r.url)?.content ?? "")].join(", ") +
         ");",
     );
   }

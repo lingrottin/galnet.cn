@@ -45,17 +45,23 @@ export async function GET(context: APIContext): Promise<Response> {
   const url = (path: string): string => new URL(path, site).toString();
 
   const parts: string[] = [`<?xml version="1.0" encoding="UTF-8"?>`];
-  parts.push(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">`);
+  parts.push(
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">`,
+  );
 
   for (const page of staticPaths) {
-    parts.push(`<url><loc>${url(page.path)}</loc><changefreq>${page.changefreq}</changefreq><priority>${page.priority}</priority></url>`);
+    parts.push(
+      `<url><loc>${url(page.path)}</loc><changefreq>${page.changefreq}</changefreq><priority>${page.priority}</priority></url>`,
+    );
   }
 
   // Month pages, derived from the articles rather than a second query.
   const months = new Set(rows.map((r) => r.published.slice(0, 7)));
   for (const ym of months) {
     const [year, month] = ym.split("-");
-    parts.push(`<url><loc>${url(`/archive/${year}/${month}`)}</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>`);
+    parts.push(
+      `<url><loc>${url(`/archive/${year}/${month}`)}</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
+    );
   }
 
   for (const row of rows) {

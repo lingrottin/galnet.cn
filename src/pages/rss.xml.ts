@@ -27,7 +27,9 @@ export async function GET(context: APIContext) {
     // The in-universe date, not the wall clock: the newest article is the
     // archive's own notion of "now", and using the request time would tell
     // subscribers the feed changed every time it was fetched.
-    customData: articles[0] ? `<lastBuildDate>${rfc822(articles[0].published)}</lastBuildDate>` : "",
+    customData: articles[0]
+      ? `<lastBuildDate>${rfc822(articles[0].published)}</lastBuildDate>`
+      : "",
     items: articles.map((a) => ({
       title: a.titleZh,
       link: `/article/${a.id}`,

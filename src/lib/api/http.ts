@@ -31,7 +31,12 @@ export function json(body: unknown, init: { status?: number; maxAge?: number } =
   return new Response(JSON.stringify(body), { status: init.status ?? 200, headers });
 }
 
-export function errorResponse(status: number, code: string, message: string, retryAfter?: number): Response {
+export function errorResponse(
+  status: number,
+  code: string,
+  message: string,
+  retryAfter?: number,
+): Response {
   const body: ApiError = { error: { code, message } };
   if (retryAfter !== undefined) body.error.retry_after = retryAfter;
 
@@ -46,7 +51,8 @@ export function tooManyRequests(retryAfter: number, message?: string): Response 
   return errorResponse(
     429,
     "rate_limited",
-    message ?? `Too many requests. This endpoint allows 60 requests per ${retryAfter} seconds per client.`,
+    message ??
+      `Too many requests. This endpoint allows 60 requests per ${retryAfter} seconds per client.`,
     retryAfter,
   );
 }

@@ -50,7 +50,10 @@ console.log(`glossary: ${glossary.c}`);
 console.log(`fts:      ${fts.c}`);
 console.log(`en_fts:   ${en.c}`);
 
-for (const [name, n] of [["articles_fts", fts.c], ["en_fts", en.c]]) {
+for (const [name, n] of [
+  ["articles_fts", fts.c],
+  ["en_fts", en.c],
+]) {
   if (after.c !== n) {
     console.error(`${name} out of step with the base table (${after.c} vs ${n})`);
     process.exitCode = 1;

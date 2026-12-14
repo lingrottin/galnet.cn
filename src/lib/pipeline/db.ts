@@ -76,7 +76,9 @@ export async function enqueue(
 
 /** The highest `published` date the archive knows, or null when empty. */
 export async function newestPublished(db: D1Database): Promise<string | null> {
-  const row = await db.prepare(`SELECT max(published) AS p FROM articles`).first<{ p: string | null }>();
+  const row = await db
+    .prepare(`SELECT max(published) AS p FROM articles`)
+    .first<{ p: string | null }>();
   return row?.p ?? null;
 }
 

@@ -115,7 +115,10 @@ export function listingBannerUrl(mastheadSrc: string): string | null {
   return `https://${IMAGE_HOST}/${encoded}`;
 }
 
-export async function fetchArticle(url: string, userAgent: string): Promise<ExtractedArticle | null> {
+export async function fetchArticle(
+  url: string,
+  userAgent: string,
+): Promise<ExtractedArticle | null> {
   const res = await fetch(url, {
     headers: {
       "User-Agent": userAgent,

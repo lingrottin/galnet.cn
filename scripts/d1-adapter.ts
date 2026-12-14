@@ -13,7 +13,9 @@ export function D1Adapter(db: DatabaseSync): D1Database {
     ({
       bind: (...args: unknown[]) => make(sql, args),
       first: async <T>(col?: string) => {
-        const row = db.prepare(sql).get(...(params as never[])) as Record<string, unknown> | undefined;
+        const row = db.prepare(sql).get(...(params as never[])) as
+          | Record<string, unknown>
+          | undefined;
         if (!row) return null;
         return (col ? row[col] : row) as T;
       },

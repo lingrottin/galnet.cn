@@ -192,9 +192,7 @@ function userPrompt(input: TranslateInput, spans: string[], terms: Record<string
         .join("\n")}\n`
     : "";
 
-  const keep = spans.length
-    ? `\n<keep_verbatim>${spans.join(" | ")}</keep_verbatim>`
-    : "";
+  const keep = spans.length ? `\n<keep_verbatim>${spans.join(" | ")}</keep_verbatim>` : "";
 
   return `${termBlock}
 Translate the article below into Simplified Chinese.

@@ -28,14 +28,14 @@ description: GalNet 中文档案的公开 JSON API：中英文文章、游标分
 GET /api/articles
 ```
 
-| 参数 | 说明 |
-| --- | --- |
-| `q` | 全文搜索，中英文都查 |
-| `year` | 游戏内年份，如 `3309` |
-| `month` | 月份 1–12，需要同时给 `year` |
-| `limit` | 每页条数，1–100，默认 20 |
+| 参数     | 说明                           |
+| -------- | ------------------------------ |
+| `q`      | 全文搜索，中英文都查           |
+| `year`   | 游戏内年份，如 `3309`          |
+| `month`  | 月份 1–12，需要同时给 `year`   |
+| `limit`  | 每页条数，1–100，默认 20       |
 | `cursor` | 上一页返回的 `pagination.next` |
-| `order` | `desc`（默认，新到旧）或 `asc` |
+| `order`  | `desc`（默认，新到旧）或 `asc` |
 
 ```bash
 curl "https://galnet.cn/api/articles?year=3309&month=7&limit=2"
@@ -62,7 +62,8 @@ curl "https://galnet.cn/api/articles?year=3309&month=7&limit=2"
 
 `next` 为 `null` 表示没有下一页。把它原样传回 `cursor` 即可继续。
 
-**为什么是游标不是页码**：新文章随时会入库，用 `offset` 翻页会让中途插入的行把后面的内容整体推开，结果是某些文章被跳过、某些被重复——而且只有客户端会发现。
+**为什么是游标不是页码**：新文章随时会入库，用 `offset`
+翻页会让中途插入的行把后面的内容整体推开，结果是某些文章被跳过、某些被重复——而且只有客户端会发现。
 
 ## 单篇文章
 
@@ -89,12 +90,16 @@ Retry-After: 60
 
 ## 数据说明
 
-- **日期是游戏内日期**。`3309-07-20` 对应现实中的 2023 年，不是笔误。转换规则是游戏内年份 = 现实年份 + 1286。
+- **日期是游戏内日期**。`3309-07-20` 对应现实中的 2023 年，不是笔误。转换规则是游戏内年份 =
+  现实年份 + 1286。
 - **`body` 的段落分隔是 `\n\n`**。正文是纯文本，不含 Markdown 或 HTML。
-- **译文是模型生成的**，`model` 字段记录了是哪一次。早期文章用的是 `hy4-flash`，新的是 `qwen3.8-flash`。
+- **译文是模型生成的**，`model` 字段记录了是哪一次。早期文章用的是 `hy4-flash`，新的是
+  `qwen3.8-flash`。
 - **`image` 可能为 `null`**。3,416 篇里有 35 篇没有配图。
-- **`updated_at` 是入库时间，不是文章时间**。文章发布后内容不再变，所以拿它做 `If-Modified-Since` 之类的判断没有意义。
+- **`updated_at` 是入库时间，不是文章时间**。文章发布后内容不再变，所以拿它做 `If-Modified-Since`
+  之类的判断没有意义。
 
 ## 版权
 
-英文原文版权归 Frontier Developments plc；中文译文以 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) 授权。转载时请注明来源。
+英文原文版权归 Frontier Developments plc；中文译文以
+[CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) 授权。转载时请注明来源。
