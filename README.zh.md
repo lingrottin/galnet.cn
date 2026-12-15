@@ -4,7 +4,9 @@ GalNet（《精英：危险》游戏内的银河新闻）的完整存档与中�
 
 ## 在线使用
 
-<https://galnet.cn>
+`galnet.cn` 正在进行 ICP 备案，期间停止访问。然而你可以使用下面的备份站点：
+
+<https://galnet.enita.cn>
 
 ## 自行部署
 

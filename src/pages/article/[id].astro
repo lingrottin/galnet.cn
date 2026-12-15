@@ -4,6 +4,7 @@ import Layout from "../../layouts/Base.astro";
 import { getArticle, getNeighbours } from "../../lib/articles.ts";
 import { buildIndex, findTerms, distinctTerms } from "../../lib/glossary.ts";
 import { annotate } from "../../lib/annotate.ts";
+import { Info } from "@lucide/astro";
 
 export const prerender = false;
 
@@ -60,16 +61,20 @@ const imageUrl = article.imageKey ? `/img/${article.imageKey}` : null;
  * a search result than a shorter complete sentence.
  */
 const metaDescription = (() => {
-  const flat = article.contentZh.replace(/\s*\n\s*/g, " ").trim();
-  if (flat.length <= 155) return flat;
+    const flat = article.contentZh.replace(/\s*\n\s*/g, " ").trim();
+    if (flat.length <= 155) return flat;
 
-  const window = flat.slice(0, 200);
-  const stop = Math.max(window.lastIndexOf("。"), window.lastIndexOf("！"), window.lastIndexOf("？"));
-  if (stop >= 60) return window.slice(0, stop + 1);
+    const window = flat.slice(0, 200);
+    const stop = Math.max(
+        window.lastIndexOf("。"),
+        window.lastIndexOf("！"),
+        window.lastIndexOf("？"),
+    );
+    if (stop >= 60) return window.slice(0, stop + 1);
 
-  const comma = window.lastIndexOf("，");
-  if (comma >= 80) return window.slice(0, comma) + "…";
-  return flat.slice(0, 154) + "…";
+    const comma = window.lastIndexOf("，");
+    if (comma >= 80) return window.slice(0, comma) + "…";
+    return flat.slice(0, 154) + "…";
 })();
 ---
 
@@ -88,46 +93,54 @@ const metaDescription = (() => {
     <article>
         <header class="mb-7">
             <h1 class="mb-3 text-3xl font-bold leading-[1.35] font-modern">{article.titleZh}</h1>
-            <p class="m-0 flex gap-3 text-dim font-modern">
+            <p class="m-0 gap-3 text-dim font-modern flex flex-col-reverse md:flex-row">
                 <time datetime={article.published}>{article.published}</time>
                 {article.titleEn !== article.titleZh && (
                     <span class="italic">{article.titleEn}</span>
                 )}
             </p>
 
-            <div class="mt-4 flex items-center gap-3 text-[0.875rem]">
+            <div class="mt-4 flex flex-col sm:flex-row sm:items-center text-[0.875rem]">
                 {/*
                  * A checkbox, not a button: the original text is already in the HTML
                  * (hidden), so switching view is pure CSS and survives with
                  * JavaScript disabled. The label is the button the reader sees.
                  */}
-                <label
-                    for="view-en"
-                    class="cursor-pointer select-none border border-line px-[0.7rem] py-[0.3rem] text-dim hover:border-dim hover:text-ink"
-                >
-                    <input type="checkbox" id="view-en" class="sr-only" />
-                    <span id="show-en-label">查看原文</span>
-                    <span id="back-to-zh-label">返回译文</span>
-                </label>
+                <div class="flex flex-row items-center gap-3">
+                    <label
+                        for="view-en"
+                        class="cursor-pointer select-none border border-line px-[0.7rem] py-[0.3rem] text-dim hover:border-dim hover:text-ink"
+                    >
+                        <input type="checkbox" id="view-en" class="sr-only" />
+                        <span id="show-en-label">查看原文</span>
+                        <span id="back-to-zh-label">返回译文</span>
+                    </label>
 
-                <a
-                    class="text-dim no-underline hover:text-ink"
-                    href={article.url}
-                    rel="noopener noreferrer"
-                    target="_blank"
-                >
-                    在官网阅读 ↗
-                </a>
+                    <a
+                        class="text-dim no-underline hover:text-ink"
+                        href={article.url}
+                        rel="noopener noreferrer"
+                        target="_blank"
+                    >
+                        在官网阅读 ↗
+                    </a>
+                </div>
+
+                <div class="text-dim sm:text-right sm:flex-1 body-zh mt-3">
+                    {/* 合规性：国内法律要求 AI 生成内容需要明确标识 */}
+                    <Info class="size-4 inline mr-1" />
+                    内容由 AI 生成
+                </div>
             </div>
         </header>
 
         {imageUrl ? (
-            <img src={imageUrl} alt="" class="banner mb-6 w-full rounded-sm" loading="lazy" />
+            <img src={imageUrl} alt="" class="banner mb-6 w-full" loading="lazy" />
         ) : (
             /* The label used to be the English title, which read as a caption for
                an image that is not there. "无图片" states the situation instead,
                and matches the placeholder on the list pages. */
-            <div class="no-image mb-6 h-36 rounded-sm p-4" aria-hidden="true">
+            <div class="no-image mb-6 h-36 p-4" aria-hidden="true">
                 <span>无图片</span>
             </div>
         )}
