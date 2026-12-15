@@ -44,6 +44,16 @@ export default defineConfig({
     workersDev: false,
 
     /**
+     * Custom domains that serve the Worker.
+     *
+     * galnet.cn is the canonical home. galnet.enita.cn is the backup used if
+     * the primary domain has to be unreachable (e.g. ICP filing); the site is
+     * host-agnostic — every dynamic page builds canonical/RSS/sitemap URLs
+     * from the request origin — so it needs no separate build.
+     */
+    domains: ["galnet.cn", { hostname: "galnet.enita.cn", production: true, previews: false }],
+
+    /**
      * The adapter exports only `fetch`, so the cron handler needs an entrypoint
      * that re-exports it and adds `scheduled` — see src/worker.ts.
      */

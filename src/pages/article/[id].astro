@@ -85,7 +85,7 @@ const metaDescription = (() => {
     title={article.titleZh}
     description={metaDescription}
     ogType="article"
-    image={imageUrl ? new URL(imageUrl, Astro.site).toString() : undefined}
+    image={imageUrl ? new URL(imageUrl, Astro.url.origin).toString() : undefined}
 >
     <article>
         <header class="mb-7">

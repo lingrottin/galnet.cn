@@ -26,11 +26,12 @@ interface Props {
   frontmatter?: { title?: string; description?: string };
   /** Present on markdown routes; used to fall back for `title`. */
   title?: string;
+  description?: string;
 }
 
 const frontmatter = Astro.props.frontmatter ?? {};
 const title = frontmatter.title ?? Astro.props.title ?? "GalNet 中文档案";
-const description = frontmatter.description;
+const description = frontmatter.description ?? Astro.props.description;
 ---
 
 <Base title={title} description={description}>

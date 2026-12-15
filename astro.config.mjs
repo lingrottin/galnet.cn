@@ -11,9 +11,10 @@ import tailwindcss from "@tailwindcss/vite";
 // means "prerender by default, opt out per route". Everything here opts out
 // except the handful of pages that genuinely have no data dependency.
 export default defineConfig({
-  // Absolute URLs for canonical links, the RSS feed and the sitemap. Without
-  // it Astro.site is undefined and those three emit relative paths, which are
-  // invalid in all three contexts.
+  // Build-time origin. Only the two prerendered Markdown pages use it; every
+  // dynamic page derives canonical/RSS/sitemap URLs from the request's own
+  // origin (see src/layouts/Base.astro), so the same Worker serves both
+  // galnet.cn and the backup hostname.
   site: "https://galnet.cn",
 
   output: "static",

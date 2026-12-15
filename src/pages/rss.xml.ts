@@ -3,6 +3,8 @@
  *
  * `@astrojs/rss` supplies the XML, but the item list has to come from D1 at
  * request time: the build has no database, so there is nothing to prerender.
+ * URLs are built from the request origin, not the configured `site`, so the
+ * feed is self-consistent on whichever hostname served it.
  *
  * Twenty items, the same number Frontier's own feed carries, and for the same
  * reason — it is a "what's new" channel, not an archive. Full content is in
@@ -23,7 +25,7 @@ export async function GET(context: APIContext) {
     title: "GalNet 中文档案",
     description:
       "Elite Dangerous 的 GalNet 新闻中文档案，收录 3301 年至今的全部文章，中英对照，可搜索、可按年月浏览，并提供公开 JSON API。",
-    site: context.site!,
+    site: context.url.origin,
     // The in-universe date, not the wall clock: the newest article is the
     // archive's own notion of "now", and using the request time would tell
     // subscribers the feed changed every time it was fetched.
@@ -37,7 +39,7 @@ export async function GET(context: APIContext) {
       description: flatten(a.lead),
       // The banner, when there is one. Content-addressed, so the URL is stable.
       customData: a.imageKey
-        ? `<enclosure url="${new URL(`/img/${a.imageKey}`, context.site)}" type="image/webp" length="0"/>`
+        ? `<enclosure url="${new URL(`/img/${a.imageKey}`, context.url.origin)}" type="image/webp" length="0"/>`
         : "",
     })),
     xmlns: { atom: "http://www.w3.org/2005/Atom" },

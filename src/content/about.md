@@ -1,8 +1,3 @@
----
-layout: ../layouts/Prose.astro
-title: 关于
-description: 关于 GalNet 中文档案：站点目的、数据和译文的来源、版权声明和授权许可。
----
 
 # 关于
 

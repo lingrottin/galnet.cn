@@ -21,7 +21,7 @@ interface Row {
 }
 
 export async function GET(context: APIContext): Promise<Response> {
-  const site = context.site!;
+  const site = context.url.origin;
 
   // Static pages first: they change least and are the ones a crawler should
   // find before it starts on the archive.

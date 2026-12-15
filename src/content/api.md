@@ -1,8 +1,3 @@
----
-layout: ../layouts/Prose.astro
-title: API
-description: GalNet 中文档案的公开 JSON API：中英文文章、游标分页、全文搜索，每分钟 60 次请求。
----
 
 # GalNet.cn API 文档
 
