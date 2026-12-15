@@ -3,15 +3,16 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
+    "dev": "node --env-file-if-exists=.env.cloudbase --env-file-if-exists=.env node_modules/astro/bin/astro.mjs dev",
     "build": "astro build",
-    "preview": "astro preview",
+    "preview": "node --env-file-if-exists=.env.cloudbase --env-file-if-exists=.env node_modules/astro/bin/astro.mjs preview",
     "typecheck": "astro check",
     "import": "node scripts/import-pg.ts",
     "import:apply": "node --env-file=.env.cloudbase scripts/apply-pg-import.ts",
     "images": "node --env-file=.env.cloudbase scripts/images-cloudbase.ts",
     "build:cloudbase": "pnpm build && node scripts/build-cloudbase.ts",
-    "test": "node scripts/test-gates.ts && node scripts/test-segment.ts"
+    "test": "node scripts/test-gates.ts && node scripts/test-segment.ts",
+    "dev:clean": "astro dev"
   },
   "dependencies": {
     "@astrojs/node": "^11.2.0",
