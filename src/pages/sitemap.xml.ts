@@ -9,7 +9,7 @@
  * URLs and 50 MB uncompressed, and this is about 250 KB.
  */
 import type { APIContext } from "astro";
-import { env } from "cloudflare:workers";
+import { sql } from "../lib/pg.ts";
 
 export const prerender = false;
 
@@ -33,15 +33,24 @@ export async function GET(context: APIContext): Promise<Response> {
     { path: "/search", changefreq: "monthly", priority: "0.3" },
   ];
 
-  // One query, no pagination: the table is small and the sitemap is cached
-  // below, so a scan costs less than 57 round trips for the month pages.
-  const { results } = await env.DB.prepare(
-    `SELECT id, published, updated_at, image_key FROM articles
-     WHERE status = 'published'
-     ORDER BY published DESC`,
-  ).all<Row>();
-
-  const rows = results ?? [];
+  // exec-pgsql caps a single response at 1000 rows, so keyset-paginate.
+  // The whole table is only a few thousand rows and the sitemap is cached.
+  const rows: Row[] = [];
+  for (let last: { published: string; id: string } | null = null; ;) {
+    const page: Row[] = await sql<Row>(
+      last
+        ? `SELECT id, published, updated_at, image_key FROM articles
+           WHERE status = 'published' AND (published, id) < ($1, $2)
+           ORDER BY published DESC, id DESC LIMIT 1000`
+        : `SELECT id, published, updated_at, image_key FROM articles
+           WHERE status = 'published'
+           ORDER BY published DESC, id DESC LIMIT 1000`,
+      last ? [last.published, last.id] : [],
+    );
+    rows.push(...page);
+    if (page.length < 1000) break;
+    last = page[page.length - 1]!;
+  }
   const url = (path: string): string => new URL(path, site).toString();
 
   const parts: string[] = [`<?xml version="1.0" encoding="UTF-8"?>`];

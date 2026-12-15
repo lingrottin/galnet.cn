@@ -1,43 +1,32 @@
 ---
 /**
- * Banner images from R2.
+ * Banner images from CloudBase PG storage.
  *
  * Keys are SHA-256 hex, so the object behind a URL can never change. That is
  * what makes `immutable` correct rather than optimistic, and why nothing here
  * ever purges: a changed image is a new key, and therefore a new URL.
  *
- * Proxied rather than serving the bucket publicly so the cache headers stay
- * under our control and an arbitrary path cannot become a bucket lookup.
- *
- * Note that the object is looked up directly with no dev-only fallback to the
- * filesystem: the Worker runs in workerd, whose `process.cwd()` is `/bundle`
- * and which has no access to the host filesystem at all. Local development
- * therefore reads from the same miniflare R2 the deploy uses — `wrangler r2
- * object put --local --persist-to .cloudflare/state` seeds it, and
- * `scripts/images.ts` does the same against the real bucket.
+ * A redirect rather than streaming the object keeps the image off the function's
+ * request path; the storage domain serves the bytes with the same immutable
+ * cache semantics. The key is validated first so an arbitrary path can never
+ * become a storage lookup.
  */
-import { env } from "cloudflare:workers";
+import { imagePublicUrl } from "../../lib/config.ts";
 
 export const prerender = false;
 
 const { key } = Astro.params;
 
-// Guard before touching storage: a key is exactly 64 hex characters. Without
-// this, any path would become a bucket lookup.
+// Guard before touching storage: a key is exactly 64 hex characters.
 if (!key || !/^[0-9a-f]{64}$/.test(key)) {
   return new Response("Not found", { status: 404 });
 }
 
-const object = await env.IMAGES.get(key);
-if (!object) {
-  return new Response("Not found", { status: 404 });
-}
-
-const headers = new Headers();
-object.writeHttpMetadata(headers);
-headers.set("etag", object.httpEtag);
-headers.set("Cache-Control", "public, max-age=31536000, immutable");
-headers.set("Content-Type", object.httpMetadata?.contentType ?? "image/webp");
-
-return new Response(object.body, { headers });
+return new Response(null, {
+  status: 308,
+  headers: {
+    Location: imagePublicUrl(key),
+    "Cache-Control": "public, max-age=31536000, immutable",
+  },
+});
 ---

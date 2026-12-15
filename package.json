@@ -5,20 +5,16 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "wrangler dev",
-    "deploy": "astro build && wrangler deploy",
-    "db:local": "for f in migrations/*.sql; do wrangler d1 execute galnet --local --persist-to .cloudflare/state --file=$f; done",
-    "db:remote": "for f in migrations/*.sql; do wrangler d1 execute galnet --remote --file=$f; done",
+    "preview": "astro preview",
     "typecheck": "astro check",
-    "images": "node scripts/images.ts",
-    "images:local": "node scripts/images.ts --local",
-    "import": "node scripts/import.ts --src ../GalNet-crawl --out import.sql",
-    "secrets": "wrangler secret put QWEN_API_KEY && wrangler secret put QWEN_BASE_URL && wrangler secret put TRANSLATE_MODEL",
-    "test": "node scripts/test-queue.ts && node scripts/test-ratelimit.ts",
-    "import:local": "node scripts/import-local.ts"
+    "import": "node scripts/import-pg.ts",
+    "import:apply": "node --env-file=.env.cloudbase scripts/apply-pg-import.ts",
+    "images": "node --env-file=.env.cloudbase scripts/images-cloudbase.ts",
+    "build:cloudbase": "pnpm build && node scripts/build-cloudbase.ts",
+    "test": "node scripts/test-gates.ts && node scripts/test-segment.ts"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^15.0.0",
+    "@astrojs/node": "^11.2.0",
     "@astrojs/rss": "^4.0.20",
     "@fontsource-variable/urbanist": "^5.3.1",
     "@lucide/astro": "^1.91.0",
@@ -27,14 +23,12 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
-    "@cloudflare/workers-types": "^5.20261210.1",
     "@tailwindcss/vite": "^4.3.5",
-    "cf": "^1.1.0",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.25.12",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.7.2",
-    "wrangler": "^4.17.0"
-  },
-  "packageManager": "pnpm@12.29.0"
+    "typescript": "^5.7.2"
+  }
 }

@@ -1,11 +1,10 @@
 ---
-import { env } from "cloudflare:workers";
 import Layout from "../../layouts/Base.astro";
 import { listMonths } from "../../lib/articles.ts";
 
 export const prerender = false;
 
-const months = await listMonths(env.DB);
+const months = await listMonths();
 
 // Group by year, preserving the descending order the query already produced.
 const byYear = new Map<string, { month: string; count: number }[]>();

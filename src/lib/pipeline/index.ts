@@ -1,24 +1,21 @@
 /**
  * The automated update pipeline.
  *
- * One cron invocation does a full pass: look at the feed, queue what is new, and
+ * One invocation does a full pass: look at the feed, queue what is new, and
  * translate a bounded number of articles. Splitting detection and translation
- * into two schedules would need the queue to be durable across invocations and
- * would let a translation failure sit unnoticed; at this volume a single pass is
- * both simpler and easier to reason about.
+ * would need a durable queue and would let a failure sit unnoticed.
  *
- * The bound matters. A Worker invocation has a wall-clock limit, and a model call
- * on a long article takes tens of seconds; a pass that tried to drain an arbitrary
- * backlog would be killed partway through, and the killed article would be
- * reclaimed and retried forever. So each pass handles at most `PER_RUN` articles
- * and leaves the rest for the next one.
+ * The bound matters. An invocation has a wall-clock limit and a model call on a
+ * long article takes tens of seconds; a pass that tried to drain an arbitrary
+ * backlog would be killed partway through. So each pass handles at most
+ * `PER_RUN` articles and leaves the rest for the next one.
  *
  * The 20-item RSS window is about two and a half months of articles. If the
- * pipeline ever stops for longer than that, the feed's oldest entry will be newer
+ * pipeline stops for longer than that, the feed's oldest entry will be newer
  * than the newest stored article and articles in between would be skipped
  * silently — so that gap is detected and reported rather than papered over.
  */
-
+import { cloudbaseConfig, defaultTranslateModel } from "../config.ts";
 import { fetchArticle } from "./crawl.ts";
 import {
   claimNext,
@@ -29,6 +26,7 @@ import {
   reject,
   release,
   saveSource,
+  setImageKey,
   slugOf,
 } from "./db.ts";
 import { fetchFeed, type FeedItem } from "./feed.ts";
@@ -41,10 +39,6 @@ const USER_AGENT =
 const PER_RUN = 2;
 
 export interface PipelineEnv {
-  DB: D1Database;
-  IMAGES: R2Bucket;
-  QWEN_API_KEY?: string;
-  QWEN_BASE_URL?: string;
   TRANSLATE_MODEL?: string;
 }
 
@@ -61,15 +55,11 @@ export interface RunReport {
 }
 
 /**
- * Download the banner and store it content-addressed.
+ * Download the banner.
  *
- * The R2 key is the SHA-256 of the bytes, the same scheme the archive import
- * uses, so an image that has been seen before (a reused Frontier graphic is
- * common — one banner covered 30 articles) costs no upload and no storage.
- *
- * Uploaded only after a translation succeeds. Uploading first would leave an
- * object behind for every rejected article; content-addressing makes that
- * harmless but not free, and the ordering is no harder.
+ * The key is the SHA-256 of the bytes, the same scheme the archive import
+ * uses, so an image seen before (a reused Frontier graphic is common) costs no
+ * upload. Uploaded only after a translation succeeds.
  */
 async function fetchImageBytes(url: string): Promise<Uint8Array | null> {
   try {
@@ -90,6 +80,23 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Store an immutable banner in PG storage (bucket `galnet-images`). */
+async function uploadImage(key: string, bytes: Uint8Array): Promise<void> {
+  const { gatewayBase, apiKey } = cloudbaseConfig();
+  const res = await fetch(`${gatewayBase}/v1/storages/object/galnet-images/${key}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "image/webp",
+    },
+    body: Buffer.from(bytes),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`image upload failed (HTTP ${res.status}): ${body.slice(0, 200)}`);
+  }
+}
+
 /**
  * Work one claimed article. Returns false when the queue is empty.
  */
@@ -98,21 +105,17 @@ async function processOne(
   report: RunReport,
   glossary: Awaited<ReturnType<typeof loadGlossary>>,
 ): Promise<boolean> {
-  const claim = await claimNext(env.DB);
+  const claim = await claimNext();
   if (!claim) return false;
 
   let fetched;
   try {
     fetched = await fetchArticle(claim.url, USER_AGENT);
   } catch (err) {
-    // Three passes, not three retries: the cron interval is the backoff, so a
-    // transient Frontier outage is given about nine hours before the row is
-    // given up on. Both failures share this path because a truncated response
-    // and a missing selector are the same thing from here — a page we could not
-    // read — and only repetition tells an outage apart from a redesign.
+    // Three passes, not three retries: the cron interval is the backoff.
     const message = `fetch: ${(err as Error).message}`;
-    if (claim.attempts >= 3) await reject(env.DB, claim.id, message);
-    else await release(env.DB, claim.id, message);
+    if (claim.attempts >= 3) await reject(claim.id, message);
+    else await release(claim.id, message);
     report.skipped.push(`${claim.id} (${message})`);
     return true;
   }
@@ -120,10 +123,10 @@ async function processOne(
   if (!fetched) {
     const message = "body not found (article layout changed?)";
     if (claim.attempts >= 3) {
-      await reject(env.DB, claim.id, message);
+      await reject(claim.id, message);
       report.rejected.push(`${claim.id} (${message})`);
     } else {
-      await release(env.DB, claim.id, message);
+      await release(claim.id, message);
       report.skipped.push(`${claim.id} (${message})`);
     }
     return true;
@@ -134,16 +137,15 @@ async function processOne(
   const bannerUrl = fetched.bannerUrl;
   const imageBytes = bannerUrl ? await fetchImageBytes(bannerUrl) : null;
 
-  await saveSource(env.DB, claim.id, {
+  await saveSource(claim.id, {
     titleEn: fetched.title || claim.titleEn,
     contentEn: fetched.content,
   });
 
   const { result, outcomes, usage } = await translateArticle(
     {
-      apiKey: env.QWEN_API_KEY ?? "",
-      baseUrl: env.QWEN_BASE_URL,
-      model: env.TRANSLATE_MODEL,
+      apiKey: cloudbaseConfig().apiKey,
+      model: env.TRANSLATE_MODEL ?? defaultTranslateModel(),
     },
     glossary,
     { url: claim.url, title: fetched.title || claim.titleEn, content: fetched.content },
@@ -158,33 +160,34 @@ async function processOne(
       .filter((o) => !o.passed)
       .map((o) => `${o.gate}: ${o.detail}`)
       .join("; ");
-    await reject(env.DB, claim.id, detail || "translation failed");
+    await reject(claim.id, detail || "translation failed");
     report.rejected.push(`${claim.id} (${detail})`);
     return true;
   }
 
   if (imageBytes) {
-    const key = await sha256Hex(imageBytes);
-    await env.IMAGES.put(key, imageBytes, {
-      httpMetadata: { contentType: "image/webp" },
-    });
-    await env.DB.prepare(`UPDATE articles SET image_key = ? WHERE id = ?`)
-      .bind(key, claim.id)
-      .run();
+    try {
+      const key = await sha256Hex(imageBytes);
+      await uploadImage(key, imageBytes);
+      await setImageKey(claim.id, key);
+    } catch (err) {
+      // A banner failure must not cost the article the model already translated.
+      console.error(`image for ${claim.id}: ${(err as Error).message}`);
+    }
   }
 
-  await publish(env.DB, claim.id, {
+  await publish(claim.id, {
     titleZh: result.titleZh,
     contentZh: result.contentZh,
-    model: env.TRANSLATE_MODEL ?? "qwen3.8-flash",
+    model: env.TRANSLATE_MODEL ?? defaultTranslateModel(),
     gates: result.gates,
   });
   report.published.push(claim.id);
   return true;
 }
 
-/** Run one full pass. Exported so both the cron handler and a manual route can call it. */
-export async function runPipeline(env: PipelineEnv): Promise<RunReport> {
+/** Run one full pass. Exported so both the timer handler and a manual route can call it. */
+export async function runPipeline(env: PipelineEnv = {}): Promise<RunReport> {
   const report: RunReport = {
     feedItems: 0,
     queued: 0,
@@ -197,9 +200,9 @@ export async function runPipeline(env: PipelineEnv): Promise<RunReport> {
     error: null,
   };
 
-  // Reclaim before looking at the feed, so an article abandoned by a killed pass
-  // is eligible again in this one.
-  report.reclaimed = await reclaimStale(env.DB);
+  // Reclaim before looking at the feed, so an article abandoned by a killed
+  // pass is eligible again in this one.
+  report.reclaimed = await reclaimStale();
 
   let items: FeedItem[] = [];
   try {
@@ -213,36 +216,25 @@ export async function runPipeline(env: PipelineEnv): Promise<RunReport> {
 
   if (items.length > 0) {
     report.queued = await enqueue(
-      env.DB,
       items.map((i) => ({ url: i.url, title: i.title, published: i.published })),
     );
 
-    // The feed is capped at 20 items. If its oldest entry is newer than the
-    // newest article we hold, articles were published during downtime that the
-    // feed can no longer show us, and the paginated archive is the only way to
-    // recover them.
-    const newest = await newestPublished(env.DB);
+    const newest = await newestPublished();
     const oldestInFeed = items[items.length - 1]!.published;
     if (newest && oldestInFeed > newest) {
       report.gap = { from: newest, to: oldestInFeed };
     }
   }
 
-  if (!env.QWEN_API_KEY) {
-    report.error = report.error ?? "QWEN_API_KEY is not configured";
-    return report;
-  }
-
-  const glossary = await loadGlossary(env.DB);
+  const glossary = await loadGlossary();
   for (let i = 0; i < PER_RUN; i++) {
-    // Returns false when the queue is empty, which is the normal case.
     if (!(await processOne(env, report, glossary))) break;
   }
 
   return report;
 }
 
-/** Log a report in a shape that is readable in `wrangler tail`. */
+/** Log a report in a shape that is readable in the function logs. */
 export function summarize(report: RunReport): string {
   const lines = [
     `feed ${report.feedItems} item(s), queued ${report.queued}, reclaimed ${report.reclaimed}`,
@@ -253,7 +245,7 @@ export function summarize(report: RunReport): string {
   if (report.gap) {
     lines.push(
       `GAP: feed's oldest item is ${report.gap.to} but the newest article held is ${report.gap.from}` +
-        ` — articles in between need the archive backfill (node scripts/backfill.ts)`,
+        ` — articles in between need the archive backfill`,
     );
   }
   if (report.usage.promptTokens) {

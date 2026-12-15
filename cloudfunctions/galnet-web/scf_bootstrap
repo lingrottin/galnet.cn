@@ -1,0 +1,2 @@
+#!/bin/bash
+HOST=0.0.0.0 PORT=9000 exec /var/lang/node24/bin/node dist/server/entry.mjs

@@ -3,13 +3,12 @@
 .astro/
 dist/
 node_modules/
-
-# The import SQL is generated from GalNet-crawl by scripts/import.ts and is
-# 12 MB of one INSERT per article. Regenerating it is one command.
-import.sql
-
-# Local D1 and R2 state lives here when running under the Vite plugin.
+cloudbase-dist/
 .wrangler/
+
+# Generated import data.
+import.sql
+cloudbase-import/
 
 # Secrets.
 .dev.vars

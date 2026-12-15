@@ -8,13 +8,29 @@ GalNet（《精英：危险》游戏内的银河新闻）的完整存档与中�
 
 ## 自行部署
 
-部署 GalNet.cn 可能需要一个**已绑定有效支付方式**的 Cloudflare 账户。
+站点运行在腾讯云 CloudBase 上：HTTP 云函数提供 Astro 站点，Event 云函数按定时器运行更新流水线，PostgreSQL 保存文章和术语表，CloudBase PG 云存储保存横幅图片。翻译使用 CloudBase AI 的内置 `cloudbase` 模型分组（hy4-flash），按环境套餐额度计费，不需要额外的模型 API Key。
 
-首先，你需要使用 [galnet-crawler](https://github.com/lingrottin/galnet-crawler) 从 [Frontier 官方网站](https://www.elitedangerous.com/news/galnet/)抓取 GalNet 新闻。
+你需要一个已开通 PostgreSQL 和云开发 AI 能力的 CloudBase 环境。
 
-然后，你需要将这些新闻翻译成中文（或根据你的需求翻译成其他语言），以创建网站的初始数据集。
+首先，使用 [galnet-crawler](https://github.com/lingrottin/galnet-crawler) 从 [Frontier 官方网站](https://www.elitedangerous.com/news/galnet/)抓取 GalNet 新闻。
 
-最后，你可以将这些文章导入到你的 Cloudflare D1 数据库中，并在 [Workers 配置文件](./cloudflare.config.ts)中添加相应的绑定，然后使用 [Cloudflare CLI](https://developers.cloudflare.com/cf/) 部署网站。（别用 Wrangler）
+然后翻译这些新闻（或导入已有译文），以创建网站的初始数据集。
+
+通过 CloudBase CLI 或控制台应用 [`cloudbase/migrations`](./cloudbase/migrations) 中的数据库结构，然后导入存档：
+
+```sh
+node --env-file=.env.cloudbase scripts/import-pg.ts --out cloudbase-import/pg-import.jsonl
+node --env-file=.env.cloudbase scripts/apply-pg-import.ts
+node --env-file=.env.cloudbase scripts/images-cloudbase.ts
+```
+
+构建并部署两个云函数：
+
+```sh
+pnpm build:cloudbase          # cloudbase-dist/galnet-web + galnet-pipeline
+```
+
+将两个目录分别部署为云函数，把 `CLOUDBASE_ENV_ID` 和 `CLOUDBASE_API_KEY` 设为函数环境变量，把网关路由 `/` 和 `/api` 绑定到 `galnet-web`，并给 `galnet-pipeline` 添加定时触发器。完整步骤见 [AGENTS.md](./AGENTS.md) 和 [docs/auto-update-pipeline.zh.md](./docs/auto-update-pipeline.zh.md)。
 
 以上工作建议请 AI 助手完成。
 

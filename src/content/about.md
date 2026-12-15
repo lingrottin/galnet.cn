@@ -1,4 +1,3 @@
-
 # 关于
 
 **GalNet 中文档案（GalNet.cn）** 是对 Elite Dangerous 游戏中 GalNet 银河新闻的完整存档与翻译。

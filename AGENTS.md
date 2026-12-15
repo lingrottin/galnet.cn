@@ -2,129 +2,125 @@
 
 ## Project overview
 
-`galnet-cn` is the Astro frontend and Cloudflare Worker for [GalNet.cn](https://galnet.cn), a
+`galnet-cn` is the Astro frontend and CloudBase service for [GalNet.cn](https://galnet.cn), a
 Chinese archive of Elite Dangerous in-universe news. It serves translated articles, search,
 year/month archives, RSS, a sitemap, and a read-only JSON API.
 
-- Astro 7 with `@astrojs/cloudflare` 15, Tailwind CSS 4, and strict TypeScript ESM.
-- Cloudflare D1 stores articles, revisions, glossary entries, and search indexes; R2 stores banners.
-- `src/worker.ts` adds a scheduled pipeline to Astro's request handler. It runs every three hours
-  and translates at most two queued articles per invocation.
-- The external `../GalNet-crawl` repository is used for archive imports and image seeding. The live
+- Astro 7 with `@astrojs/node` (standalone), Tailwind CSS 4, and strict TypeScript ESM.
+- CloudBase PostgreSQL stores articles, revisions and glossary entries; CloudBase PG storage
+  (`galnet-images`) stores banners.
+- `galnet-web` is an HTTP cloud function (Nodejs24.11) hosting the Astro server on port 9000.
+  `galnet-pipeline` is an Event cloud function with a timer trigger; it runs the update pipeline
+  every three hours and translates at most two queued articles per invocation.
+- All database access goes through the CloudBase gateway's `exec-pgsql` endpoint using the
+  environment API Key (server-only, role `cloudbase_postgres`). See `src/lib/pg.ts`.
+- The external `../GalNet-crawl` repository is used for the initial archive export. The live
   pipeline consumes Frontier's RSS and article pages directly; it does not call that repository.
 - This is a single-package repository, not a monorepo.
 
 ## Environment and setup
 
-Use Node 26 and the pnpm version pinned in `package.json` (currently 12.29.0). Native TypeScript
-type stripping and `node:sqlite` are required by scripts and tests.
+Use Node 26 for development (the functions run on Nodejs24.11). Native TypeScript type stripping and
+`node:sqlite` are required by scripts.
 
 ```sh
 pnpm install --frozen-lockfile
-cp .env.example .env
+cp .env.example .env.cloudbase
 ```
 
-Fill in `.env` only when running the translation pipeline locally. `QWEN_API_KEY` is required;
-`QWEN_BASE_URL` and `TRANSLATE_MODEL` are optional overrides. Never commit `.env`, `.dev.vars`, or
-real credentials. Production credentials are Worker secrets, not values in this file.
+`CLOUDBASE_ENV_ID` and `CLOUDBASE_API_KEY` are required. The key is a server-only secret; never
+commit it, print it, or expose it to browser code. `TRANSLATE_MODEL` defaults to `hy4-flash`;
+`CLOUDBASE_AI_URL` optionally overrides the chat-completions endpoint. Never commit `.env*`.
 
-For a populated local database, start the dev server once to create the local D1 state, then seed it
-with a generated archive snapshot:
-
-```sh
-pnpm dev
-# In another terminal, when import.sql exists:
-pnpm import:local
-```
-
-`import.sql` is generated and gitignored. Generate it from the external archive with `pnpm import`;
-seed local banner objects with `pnpm images:local`. Both default to `../GalNet-crawl`.
-
-Do not rely on `pnpm db:local`: Wrangler 4 does not discover this project's D1 bindings from
-`cloudflare.config.ts`. `scripts/import-local.ts` exists to write directly to the local SQLite file.
+There is no local database any more: development reads the remote CloudBase PostgreSQL through the
+same gateway. Seed the database with the import scripts against the CloudBase environment.
 
 ## Commands
 
-| Command                           | Purpose                                    |
-| --------------------------------- | ------------------------------------------ |
-| `pnpm dev`                        | Start the Astro development server         |
-| `pnpm build`                      | Build without deploying                    |
-| `pnpm typecheck`                  | Run `astro check`                          |
-| `pnpm test`                       | Run the offline queue and rate-limit tests |
-| `pnpm exec oxlint .`              | Lint                                       |
-| `pnpm exec oxfmt --check .`       | Check formatting                           |
-| `pnpm exec oxfmt --write <files>` | Format changed files                       |
-| `pnpm exec cf deploy`             | Build and deploy the Worker                |
+| Command                           | Purpose                                               |
+| --------------------------------- | ----------------------------------------------------- |
+| `pnpm dev`                        | Start the Astro development server                    |
+| `pnpm build`                      | Build the Astro server                                |
+| `pnpm build:cloudbase`            | Build `cloudbase-dist/galnet-web` + `galnet-pipeline` |
+| `pnpm typecheck`                  | Run `astro check`                                     |
+| `pnpm test`                       | Run the offline gate and segmentation tests           |
+| `pnpm exec oxlint .`              | Lint                                                  |
+| `pnpm exec oxfmt --check .`       | Check formatting                                      |
+| `pnpm exec oxfmt --write <files>` | Format changed files                                  |
+| `pnpm import`                     | Export the local D1 snapshot to JSONL (one-off)       |
+| `pnpm import:apply`               | Load the JSONL into CloudBase PostgreSQL              |
+| `pnpm images`                     | Upload banners to PG storage                          |
 
-`pnpm build` writes Astro output to `dist/` and the deployable Worker bundle to
-`.cloudflare/output/`. The development server provides Astro's normal hot reload.
+`pnpm build` writes Astro output to `dist/`. `pnpm build:cloudbase` packages the function
+directories under `cloudbase-dist/` (gitignored); copy them to the machine running CloudBase
+deployment. The development server provides Astro's normal hot reload.
 
 There is no checked-in CI workflow. Run type checking, linting, formatting checks, and relevant
 tests before considering a change complete. Run a production build for changes affecting routing,
-the adapter, or Worker configuration.
+the adapter, or CloudBase packaging.
 
 ## Testing
 
 Tests are standalone Node scripts with inline fixtures, not a framework-based suite. There is no
 coverage threshold.
 
-- `scripts/test-queue.ts` uses an in-memory SQLite database to exercise enqueueing, claims,
-  stale-claim recovery, publishing, rejection, and FTS synchronization.
-- `scripts/test-ratelimit.ts` uses synthetic requests and a fake rate-limit binding. Run it alone
-  with `node scripts/test-ratelimit.ts`.
-- Neither suite needs Cloudflare credentials or network access.
+- `scripts/test-gates.ts` checks the script/numbers/designations translation gates.
+- `scripts/test-segment.ts` checks query segmentation and tsquery/LIKE generation.
+- Neither suite needs CloudBase credentials or network access.
 
-Known baseline failure: `pnpm test` currently fails in the queue test's publish checks with
-`no such table: en_fts`. The test applies migrations 0001–0003, but `publish()` writes the English
-index introduced by 0004. Do not mistake this for a regression caused by an unrelated change; when
-changing the queue or schema tests, include migration 0004 and verify both indexes.
+Queue/search integration checks require the CloudBase environment. Use a throwaway row id and delete
+it afterwards; never publish a test article under a real slug.
 
 ## Architecture and data invariants
 
-- `cloudflare.config.ts` is the source of truth for Worker bindings, cron, and the entrypoint. There
-  is no `wrangler.jsonc`; do not add a competing configuration.
+- `astro.config.mjs` is the source of truth for the Astro adapter and `security.allowedDomains`. The
+  allowed-domain list is required so `Astro.url.origin` (canonical, RSS, sitemap, robots, image
+  URLs, API links) reflects the gateway/custom host instead of `localhost:9000`.
 - Astro uses `output: "static"`, which prerenders by default. Data-dependent routes explicitly
-  export `prerender = false` and read `cloudflare:workers` bindings at request time. `/about` and
-  `/api` are static Markdown pages.
+  export `prerender = false` and read PostgreSQL at request time. `/about` and `/api` are dynamic
+  Markdown pages.
 - Only articles with `status = 'published'` are public. Keep that predicate in every site and API
   query; do not create an API-specific visibility rule.
 - `articles.content_zh` and `content_en` are plain text with blank-line paragraph separators, not
   Markdown or HTML. `published` is an in-universe `YYYY-MM-DD` date; operational timestamps are real
   ISO UTC values. Never compare in-universe dates with the wall clock.
-- R2 object keys are SHA-256 hashes of image bytes and are immutable. Banners are uploaded only
-  after a translation succeeds.
+- Image keys are SHA-256 hashes of image bytes and are immutable. Banners are uploaded only after a
+  translation succeeds. Keys live in bucket `galnet-images`; `/img/<key>` validates the 64-hex key
+  and redirects (308, immutable cache) to the bucket's public URL.
 - Published article pages use long-lived shared caching and assume published content does not
   change. A revision requires corresponding cache invalidation; do not silently republish different
   content under the same URL.
-- Keep base rows and FTS rows synchronized. Delete old FTS entries before updating the corresponding
-  base row; reversing that order can corrupt FTS5.
+- PostgreSQL columns are snake_case; camelCase projections must be double-quoted SQL aliases
+  (`AS "titleZh"`), because unquoted aliases fold to lowercase.
+- PostgreSQL `LIKE` uses backslash as the escape character by default; do not add an explicit
+  `ESCAPE` clause. `exec-pgsql` accepts one SQL statement per call; use `RETURNING` for row counts
+  and avoid multi-statement transactions.
 
 ## Search constraints
 
-Chinese search uses application-generated bigrams, not a Chinese dictionary. SQLite's `unicode61`
-treats a Han run as one token, while `trigram` cannot handle the common two-character queries.
+Chinese search uses `pg_bigm` GIN indexes over `ILIKE` substring predicates. English search uses a
+stored generated `search_en` tsvector with prefix `to_tsquery`.
 
-- `src/lib/segment.ts` owns segmentation and query encoding. Preserve Latin runs and protected
-  designations.
-- A single-Han-character query cannot be represented as a bigram and deliberately falls back to a
-  `LIKE` scan.
-- Generate snippets from the original `content_zh` or `content_en`, never from segmented FTS columns
-  or FTS5 `snippet()`, which would expose bigram gibberish.
-- English queries use the separate `en_fts` table with `unicode61`. Queries containing no Han
-  characters take the English path; the two languages are not searched in parallel or merged because
-  their BM25 scores are not comparable.
-- English FTS queries need prefix matching (`"word"*`) to cover plurals and inflections.
-- When changing indexing, update every write path: `scripts/import.ts`, `src/lib/pipeline/db.ts`
-  (`publish`), and `src/lib/search.ts` (`upsertArticle`). FTS5 schema changes require a migration
-  and index rebuild, not an in-place column alteration.
+- `src/lib/segment.ts` owns segmentation and query generation. Preserve Latin runs and protected
+  designations; a Han run is one term; a Latin run may contain spaces.
+- Chinese results AND every term, each term matching the title or the body. A single Han character
+  is a valid term (no special fallback path).
+- Generate snippets from the original `content_zh` or `content_en`, never from an index.
+- Queries containing no Han characters take the English path; the two languages are not searched in
+  parallel or merged.
+- English tsquery terms are prefix terms (`word:*`), ANDed; the expression is built only from
+  `[a-z0-9]`, `:*` and `&`.
+- The generated `search_en` column updates automatically with the row; no separate FTS writes or
+  index maintenance exist.
 
 ## Translation pipeline constraints
 
-- Use the Qwen OpenAI-compatible API with `enable_thinking: false`, JSON output, and non-streaming
-  responses. Do not enable streaming: Qwen's later chunks can overwrite the real tool-call ID with
-  an empty value.
-- Keep the per-invocation translation bound at two articles. Worker wall-clock limits make draining
-  a large backlog unsafe.
+- Use CloudBase AI's managed `cloudbase` group (OpenAI-compatible chat completions) with model
+  `hy4-flash`, JSON output, and non-streaming responses. Set `reasoning_effort: "none"` (and
+  `enable_thinking: false` for compatibility) so the thinking model does not spend its output budget
+  on reasoning. Do not enable streaming.
+- Keep the per-invocation translation bound at two articles. The function timeout is 900 seconds;
+  draining a large backlog in one invocation is unsafe.
 - Reclaim `translating` rows older than one hour so terminated invocations do not strand articles.
 - The blocking quality gates are `script`, `numbers`, and `designations`. Do not weaken them to make
   a translation pass.
@@ -135,8 +131,7 @@ treats a Han run as one token, while `trigram` cannot handle the common two-char
 ## Code and content conventions
 
 - Use explicit `.ts`, `.astro`, or other real file extensions in relative imports. Prefer named
-  exports for library modules; use default exports for Astro layouts/pages and the Worker
-  entrypoint.
+  exports for library modules; use default exports for Astro layouts/pages.
 - Keep TypeScript strict. Define types near their consumers and map snake_case SQL columns to
   camelCase application fields.
 - Follow existing Oxlint/Oxfmt configuration. Format only files you change rather than reformatting
@@ -150,27 +145,28 @@ treats a Han run as one token, while `trigram` cannot handle the common two-char
 
 ## Deployment and operations
 
-Deploy with the Cloudflare CLI from the installed dependency:
-
-```sh
-pnpm exec cf deploy
-```
-
-Do not use `wrangler deploy` or the current `pnpm deploy` script, which still wraps
-`wrangler deploy`. This adapter is configured through `@cloudflare/vite-plugin`; Wrangler rejects
-deployment in that project mode.
-
-- `cf deploy` does not load `.env`. D1 and KV identifiers in `cloudflare.config.ts` are
-  intentionally literal public identifiers; `QWEN_API_KEY` is the secret.
-- Set production credentials explicitly with `wrangler secret put QWEN_API_KEY --name galnet-cn`.
-  `QWEN_BASE_URL` and `TRANSLATE_MODEL` are plain variables, not secrets; do not use the outdated
-  `pnpm secrets` script to convert them.
-- Keep `workersDev: false`. The custom domain is the intended public entrypoint.
-- Preserve the pinned `SESSION` KV namespace ID; reprovisioning an existing namespace fails. The
-  rate-limit namespace is a numeric string and must remain unique within the Cloudflare account.
-- A fresh deployment needs a D1 database named `galnet`, an R2 bucket named `galnet-images`,
-  migrations, the initial article dataset, and banner objects. Remote provisioning, imports,
-  migration commands, and deployments affect shared state and require explicit user approval.
-- Observe scheduled runs with `wrangler tail galnet-cn`. A `GAP` report means the 20-item RSS window
-  no longer reaches the newest stored article. Archive backfill is not implemented in the Worker; do
-  not claim that the gap recovers automatically.
+- CloudBase environment: `env-d8g0t4rpncbc03f9f` (alias `galnet-cn`, `ap-shanghai`). The API Key is
+  injected as function environment variables (`CLOUDBASE_API_KEY`, `CLOUDBASE_ENV_ID`). Rotate it
+  with `manageAppAuth` if ever exposed.
+- `galnet-web`: HTTP function, runtime Nodejs24.11, memory 512 MB, timeout 60 s, `scf_bootstrap`
+  runs `/var/lang/node24/bin/node dist/server/entry.mjs` with `HOST=0.0.0.0 PORT=9000`. Deploy by
+  packing `cloudbase-dist/galnet-web` (dist + package.json + scf_bootstrap).
+- Gateway routes on the environment's HTTPSERVICE domain: `/` and `/api` → `WEB_SCF galnet-web`,
+  with `enablePathTransmission: true`, auth off. `/api` carries a per-client 1 QPS policy
+  (`ClientIP`). Unknown API routes hit the same policy; a 429 from the gateway has the shape
+  `{ "code": "EXCEED_RATELIMIT", "message": ... }` and no `Retry-After` header.
+- `galnet-pipeline`: Event function, runtime Nodejs24.11, timeout 900 s, handler `index.main`; timer
+  trigger `0 0 */3 * * * *` (seven fields: second minute hour day month weekday year). Inactive
+  until the Cloudflare Worker's cron is disabled at cutover; only one pipeline may run.
+- Database schema lives in `cloudbase/migrations/` and is applied with `managePgDatabase`
+  (`applyMigration`). RLS is enabled and `anon`/`authenticated` are revoked from the public tables;
+  API roles must not read articles directly.
+- PG storage bucket `galnet-images` is public-read via an RLS policy on `storage.objects`; objects
+  are content-addressed WebP and anonymous GET works on the storage domain.
+- Backup domain `galnet.enita.cn` stays on Cloudflare as a frozen snapshot. Do not sync, proxy, or
+  redeploy it; at cutover disable the Cloudflare Worker cron only and keep Worker/D1/R2.
+- A fresh deployment needs the CloudBase environment, the two migrations, the imported archive, the
+  uploaded banners, both functions, the gateway routes and the pipeline timer trigger.
+- Observe pipeline runs in the function logs. A `GAP` report means the 20-item RSS window no longer
+  reaches the newest stored article. Archive backfill is not implemented; do not claim it recovers
+  automatically.

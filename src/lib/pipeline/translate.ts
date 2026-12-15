@@ -10,23 +10,26 @@
  *     every few days; batching exists to amortise a prompt prefix across a large
  *     queue, and there is no queue.
  *   - output goes to D1, not to per-month JSON files.
- *   - the model is Qwen, and the `reasoning_effort: "none"` workaround is gone —
- *     that was specific to the previous provider exhausting its output budget on
- *     deliberation.
+ *   - the model is CloudBase AI's `hy4-flash` (the same model as most of the
+ *     archive), reached through the environment's own gateway. `reasoning_effort:
+ *     "none"` is required: without it the thinking model burns most of its
+ *     output budget on deliberation.
  *
- * Never enable streaming here. Qwen returns the real tool-call id in the first
- * streaming chunk and an empty id in every chunk after it; any client that
- * merges chunks overwrites the id with the empty one and the call is lost. This
- * harness reads the whole non-streamed response, so it is unaffected — keep it
- * that way.
+ * Never enable streaming here. The pipeline reads the whole non-streamed
+ * response; keep it that way.
  */
 
 import { findProtectedSpans } from "./protect.ts";
 import { failureHint, runGates, type GateOutcome } from "./gates.ts";
+import { cloudbaseAiBase } from "../config.ts";
+import { sql } from "../pg.ts";
 
-/** The base URL for the OpenAI-compatible endpoint. */
-const DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1";
-const DEFAULT_MODEL = "qwen3.8-flash";
+/**
+ * CloudBase AI's managed `cloudbase` group speaks the OpenAI chat-completions
+ * protocol. No vendor key is needed: the environment's own API key authenticates
+ * the call and the token usage draws on the plan.
+ */
+const DEFAULT_MODEL = "hy4-flash";
 
 export interface GlossaryTerm {
   term: string;
@@ -234,7 +237,7 @@ async function callModel(
    */
   const maxAttempts = 2;
   try {
-    const res = await fetch(`${config.baseUrl}/chat/completions`, {
+    const res = await fetch(config.baseUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify({
@@ -242,12 +245,13 @@ async function callModel(
         messages,
         temperature: 0.3,
         /**
-         * Qwen3.8 thinks by default and on translation that is pure cost: a
-         * one-sentence input measured 128 output tokens of which 117 were
-         * reasoning. The same input with this off returned 8 tokens and the
-         * same text. Not an OpenAI parameter, so it goes in the body.
+         * hy4-flash is thinking-capable and by default spends most of its
+         * output budget on reasoning; both of these turn that off so the whole
+         * budget goes to the translation. `enable_thinking` is what Qwen used;
+         * `reasoning_effort` is what the CloudBase AI gateway honours.
          */
         enable_thinking: false,
+        reasoning_effort: "none",
         max_tokens: 16_000,
         response_format: { type: "json_object" },
         // Deliberately not set: streaming. See the note at the top of this file.
@@ -345,7 +349,7 @@ export async function translateArticle(
 ): Promise<{ result: TranslateResult | null; outcomes: GateOutcome[]; usage: Usage }> {
   const resolved: Required<TranslateConfig> = {
     apiKey: config.apiKey,
-    baseUrl: (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, ""),
+    baseUrl: (config.baseUrl ?? cloudbaseAiBase()).replace(/\/+$/, ""),
     model: config.model ?? DEFAULT_MODEL,
   };
 
@@ -413,17 +417,17 @@ export async function translateArticle(
 }
 
 /**
- * Load the glossary from D1 in the shape the translator expects.
+ * Load the glossary in the shape the translator expects.
  *
  * The table stores one row per Chinese rendering with its English forms as a
  * JSON array, because one rendering can come from several source forms
  * (塔族 ← Thargoid, Thargoids). The translator wants the inverse: every English
  * form, canonical or alias, mapped to the Chinese.
  */
-export async function loadGlossary(db: D1Database): Promise<Glossary> {
-  const { results } = await db
-    .prepare(`SELECT zh, en, category FROM glossary`)
-    .all<{ zh: string; en: string; category: string }>();
+export async function loadGlossary(): Promise<Glossary> {
+  const results = await sql<{ zh: string; en: string; category: string }>(
+    `SELECT zh, en, category FROM glossary`,
+  );
 
   const terms: GlossaryTerm[] = [];
   const lookup: Record<string, string> = {};

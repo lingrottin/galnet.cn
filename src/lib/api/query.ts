@@ -1,19 +1,17 @@
 /**
  * The API's queries.
  *
- * Deliberately shares the `published` / visibility rules with the site rather
- * than re-deriving them: an article that is not public on the site must not be
- * public here, and the surest way to keep that true is to write the predicate
- * once.
+ * Shares the `published` visibility rule with the site: an article not public
+ * on the site must not be public here.
  */
-
 import { json } from "./http.ts";
+import { sql, sqlOne } from "../pg.ts";
+import { englishTsQuery, isLatinQuery, likePattern, searchTerms } from "../segment.ts";
 
 /**
  * Thrown for anything the caller got wrong.
  *
- * The route distinguishes this from a real fault to choose between 400 and 500,
- * which is the difference between "fix your request" and "retry later".
+ * The route distinguishes this from a real fault to choose between 400 and 500.
  */
 export class QueryError extends Error {}
 
@@ -70,8 +68,6 @@ function toResource(row: Row, origin: string): ArticleResource {
 function intParam(params: URLSearchParams, name: string, fallback: number): number {
   const raw = params.get(name);
   if (raw === null) return fallback;
-  // Number("") is 0 and Number(" 3 ") is 3, so validate rather than coerce:
-  // a typo should be reported, not silently turned into a different page size.
   if (!/^\d+$/.test(raw)) throw new QueryError(`\`${name}\` must be a positive integer.`);
   const value = Number(raw);
   if (value < 1) throw new QueryError(`\`${name}\` must be at least 1.`);
@@ -82,9 +78,7 @@ function intParam(params: URLSearchParams, name: string, fallback: number): numb
  * Decode a cursor.
  *
  * The cursor is the last row's sort key, base64'd for opacity. It is not a
- * secret and not a capability — anyone can construct one — it just keeps
- * clients from treating it as a page number they can do arithmetic on, which is
- * exactly the assumption that breaks under insertion.
+ * secret and not a capability — anyone can construct one.
  */
 function decodeCursor(raw: string): { published: string; id: string } {
   try {
@@ -113,11 +107,7 @@ function encodeCursor(row: { published: string; id: string }): string {
  *   cursor  — opaque; the `next` value from a previous page
  *   order   — `desc` (default, newest first) or `asc`
  */
-export async function listArticles(
-  db: D1Database,
-  params: URLSearchParams,
-  origin: string,
-): Promise<Response> {
+export async function listArticles(params: URLSearchParams, origin: string): Promise<Response> {
   const limit = Math.min(intParam(params, "limit", DEFAULT_LIMIT), MAX_LIMIT);
   const order = params.get("order") ?? "desc";
   if (order !== "asc" && order !== "desc") {
@@ -125,17 +115,15 @@ export async function listArticles(
   }
 
   const where: string[] = [`status = 'published'`];
-  const binds: unknown[] = [];
+  const binds: (string | number)[] = [];
 
   const year = params.get("year");
   const month = params.get("month");
   if (year !== null) {
     if (!/^\d{4}$/.test(year)) throw new QueryError("`year` must be a four-digit year, e.g. 3309.");
-    // Range predicate rather than substr(): it uses the (status, published)
-    // index, where substr(published, 1, 4) would force a scan of every row.
     const from = month !== null ? `${year}-${month.padStart(2, "0")}-01` : `${year}-01-01`;
     const to = month !== null ? `${year}-${month.padStart(2, "0")}-32` : `${year}-13-01`;
-    where.push(`published >= ? AND published < ?`);
+    where.push(`published >= $${binds.length + 1} AND published < $${binds.length + 2}`);
     binds.push(from, to);
   } else if (month !== null) {
     throw new QueryError("`month` requires `year`.");
@@ -144,33 +132,27 @@ export async function listArticles(
   const cursor = params.get("cursor");
   if (cursor) {
     const at = decodeCursor(cursor);
-    // Keyset, matching the ORDER BY exactly: a bare `published < ?` would drop
-    // rows that share a date with the cursor.
     const op = order === "desc" ? "<" : ">";
-    where.push(`(published ${op} ? OR (published = ? AND id ${op} ?))`);
+    where.push(
+      `(published ${op} $${binds.length + 1} OR (published = $${binds.length + 2} AND id ${op} $${binds.length + 3}))`,
+    );
     binds.push(at.published, at.published, at.id);
   }
 
   const q = params.get("q")?.trim();
   if (q) {
-    // Search reuses the site's bigram route, so an API caller gets the same
-    // matches a reader does. The ids come from the FTS table, then the rows are
-    // re-read from `articles` for the bodies.
-    const ids = await searchIds(db, q, limit * 4);
+    // Search reuses the site's query rules, so an API caller gets the same
+    // matches a reader does. The ids come first, then rows are re-read.
+    const ids = await searchIds(q, limit * 4);
     if (ids.length === 0) return json({ data: [], pagination: { next: null } });
-    where.push(`id IN (${ids.map(() => "?").join(", ")})`);
-    binds.push(...ids);
+    where.push(`id = ANY($${binds.length + 1})`);
+    binds.push(ids as unknown as string);
   }
 
-  const sql = `SELECT ${COLUMNS} FROM articles WHERE ${where.join(" AND ")}
-    ORDER BY published ${order}, id ${order} LIMIT ?`;
-  // One extra row, to know whether there is a next page without a second query.
-  const { results } = await db
-    .prepare(sql)
-    .bind(...binds, limit + 1)
-    .all<Row>();
+  const sqlText = `SELECT ${COLUMNS} FROM articles WHERE ${where.join(" AND ")}
+    ORDER BY published ${order}, id ${order} LIMIT $${binds.length + 1}`;
+  const rows = await sql<Row>(sqlText, [...binds, limit + 1]);
 
-  const rows = results ?? [];
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
 
@@ -184,64 +166,39 @@ export async function listArticles(
   });
 }
 
-/** Bigram search ids, newest first, capped. */
-async function searchIds(db: D1Database, query: string, cap: number): Promise<string[]> {
-  const { encodeEnglishQuery, encodeQuery, isLatinQuery, needsLikeFallback } =
-    await import("../segment.ts");
-
-  // Same split as the site: no Han character means English, and English has its
-  // own index. Without this the API could only answer a Latin query with LIKE.
+/** Search ids, newest first, capped. */
+async function searchIds(query: string, cap: number): Promise<string[]> {
   if (isLatinQuery(query)) {
-    const expr = encodeEnglishQuery(query);
+    const expr = englishTsQuery(query);
     if (!expr) return [];
-    const { results } = await db
-      .prepare(
-        `SELECT f.id FROM en_fts f JOIN articles a ON a.id = f.id
-         WHERE en_fts MATCH ? AND a.status = 'published'
-         ORDER BY a.published DESC LIMIT ?`,
-      )
-      .bind(expr, cap)
-      .all<{ id: string }>();
-    return (results ?? []).map((r) => r.id);
+    const rows = await sql<{ id: string }>(
+      `SELECT id FROM articles WHERE status = 'published'
+         AND search_en @@ to_tsquery('english', $1)
+       ORDER BY published DESC LIMIT $2`,
+      [expr, cap],
+    );
+    return rows.map((r) => r.id);
   }
 
-  if (needsLikeFallback(query)) {
-    const pattern = `%${query.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-    const { results } = await db
-      .prepare(
-        `SELECT id FROM articles WHERE status = 'published'
-           AND (content_zh LIKE ? ESCAPE '\\' OR title_zh LIKE ?
-                OR content_en LIKE ? ESCAPE '\\' OR title_en LIKE ? ESCAPE '\\')
-         ORDER BY published DESC LIMIT ?`,
-      )
-      .bind(pattern, pattern, pattern, pattern, cap)
-      .all<{ id: string }>();
-    return (results ?? []).map((r) => r.id);
-  }
-
-  const expr = encodeQuery(query);
-  if (!expr) return [];
-  const { results } = await db
-    .prepare(
-      `SELECT f.id FROM articles_fts f JOIN articles a ON a.id = f.id
-       WHERE articles_fts MATCH ? AND a.status = 'published'
-       ORDER BY a.published DESC LIMIT ?`,
-    )
-    .bind(expr, cap)
-    .all<{ id: string }>();
-  return (results ?? []).map((r) => r.id);
+  const terms = searchTerms(query);
+  if (!terms.length) return [];
+  const perTerm = terms
+    .map((_, i) => `(title_zh ILIKE $${i + 1} OR content_zh ILIKE $${i + 1})`)
+    .join(" AND ");
+  const rows = await sql<{ id: string }>(
+    `SELECT id FROM articles WHERE status = 'published' AND ${perTerm}
+     ORDER BY published DESC LIMIT $${terms.length + 1}`,
+    [...terms.map(likePattern), cap],
+  );
+  return rows.map((r) => r.id);
 }
 
 /** GET /api/articles/:id */
-export async function getArticle(
-  db: D1Database,
-  id: string,
-  origin: string,
-): Promise<Response | null> {
-  const row = await db
-    .prepare(`SELECT ${COLUMNS} FROM articles WHERE id = ? AND status = 'published'`)
-    .bind(id)
-    .first<Row>();
+export async function getArticle(id: string, origin: string): Promise<Response | null> {
+  const row = await sqlOne<Row>(
+    `SELECT ${COLUMNS} FROM articles WHERE id = $1 AND status = 'published'`,
+    [id],
+  );
   if (!row) return null;
   return json({ data: toResource(row, origin) });
 }

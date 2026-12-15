@@ -1,5 +1,4 @@
 ---
-import { env } from "cloudflare:workers";
 import Layout from "../layouts/Base.astro";
 import { search } from "../lib/search.ts";
 
@@ -8,7 +7,7 @@ export const prerender = false;
 // Query comes from the URL, not a form action, so a result page is shareable
 // and the back button works.
 const q = (Astro.url.searchParams.get("q") ?? "").trim();
-const hits = q ? await search(env.DB, q) : [];
+const hits = q ? await search(q) : [];
 ---
 
 <!--
@@ -73,7 +72,7 @@ const hits = q ? await search(env.DB, q) : [];
 
     {q && hits.length === 0 && (
         <p class="text-dim">
-            没有匹配。搜索按整词匹配，试试更短的词，或直接浏览
+            没有匹配。中文按子串匹配，英文按单词前缀匹配；试试更短的词，或直接浏览
             <a href="/archive" class="underline">
                 归档
             </a>

@@ -1,15 +1,9 @@
 /**
- * The work queue, in D1.
+ * The work queue, in PostgreSQL.
  *
  * There is no separate queue service. Frontier publishes an article every three
  * or four days, so the entire queue is "rows whose status is pending" — one
- * indexed `SELECT` and one `UPDATE`. A Cloudflare Queue would add a binding, a
- * consumer handler and a dead-letter path to schedule work that arrives less
- * often than the cron that looks for it.
- *
- * The `articles` table is already the queue, because it already had to track
- * status: the site only ever shows `published` rows, so an article discovered
- * but not yet translated simply exists in a different state.
+ * indexed SELECT and one conditional UPDATE.
  *
  * Status transitions:
  *
@@ -18,12 +12,10 @@
  *      └─────retry──────────┤
  *                           └──exhausted──> rejected
  *
- * A row left in `translating` is a worker that died mid-article. `reclaimStale`
- * returns those to `pending` after an hour, which is what makes the pipeline
- * self-healing without a dead-letter queue.
+ * A row left in `translating` is an invocation that died mid-article.
+ * `reclaimStale` returns those to `pending` after an hour.
  */
-
-import { encodeIndex } from "../segment.ts";
+import { sql } from "../pg.ts";
 
 export type ArticleStatus = "pending" | "translating" | "draft" | "published" | "rejected";
 
@@ -42,76 +34,58 @@ export function slugOf(url: string): string {
 }
 
 /**
- * Insert a discovered article, doing nothing if it is already known.
+ * Insert discovered articles, doing nothing if already known.
  *
- * `title_en` and `published` come from the feed so a row can be listed before its
- * body is fetched. `content_en_chars` is NOT NULL and 0 is the honest value: no
- * body has been seen yet.
+ * One multi-row INSERT with ON CONFLICT DO NOTHING; the returned rows are the
+ * ones actually inserted. `content_en_chars` is NOT NULL and 0 is the honest
+ * value: no body has been seen yet.
  */
 export async function enqueue(
-  db: D1Database,
   items: { url: string; title: string; published: string }[],
 ): Promise<number> {
   if (items.length === 0) return 0;
   const now = new Date().toISOString();
 
-  // Bare ON CONFLICT DO NOTHING rather than ON CONFLICT(url): the id is also
-  // unique, and a URL Frontier has reused under a new slug would otherwise fail
-  // the statement and lose the whole pass instead of the one row.
-  const statements = items.map((item) =>
-    db
-      .prepare(
-        `INSERT INTO articles (id, url, published, title_en, content_en_chars, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 0, 'pending', ?, ?)
-         ON CONFLICT DO NOTHING`,
-      )
-      .bind(slugOf(item.url), item.url, item.published, item.title, now, now),
+  const params: (string | number)[] = [];
+  const rows = items.map((item) => {
+    const base = params.length;
+    params.push(slugOf(item.url), item.url, item.published, item.title, now, now);
+    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, 0, 'pending', $${base + 5}, $${base + 6})`;
+  });
+  const inserted = await sql<{ id: string }>(
+    `INSERT INTO articles (id, url, published, title_en, content_en_chars, status, created_at, updated_at)
+     VALUES ${rows.join(", ")}
+     ON CONFLICT DO NOTHING
+     RETURNING id`,
+    params,
   );
-
-  // `batch` is one round trip and one implicit transaction; the per-statement
-  // results give the count actually inserted.
-  const results = await db.batch(statements);
-  return results.reduce((sum, r) => sum + (r.meta.changes ?? 0), 0);
+  return inserted.length;
 }
 
 /** The highest `published` date the archive knows, or null when empty. */
-export async function newestPublished(db: D1Database): Promise<string | null> {
-  const row = await db
-    .prepare(`SELECT max(published) AS p FROM articles`)
-    .first<{ p: string | null }>();
-  return row?.p ?? null;
+export async function newestPublished(): Promise<string | null> {
+  const rows = await sql<{ p: string | null }>(`SELECT max(published) AS p FROM articles`);
+  return rows[0]?.p ?? null;
 }
 
 /**
  * Claim the next article to work on.
  *
- * Claiming is a single conditional UPDATE rather than a SELECT followed by an
- * UPDATE: two invocations overlapping (a cron that fired while the previous one
- * was still translating) would otherwise both read the same pending row.
+ * Claiming is a single conditional UPDATE: two overlapping invocations would
+ * otherwise both read the same pending row. The CTE picks one row and the UPDATE
+ * returns nothing if another invocation won the race.
  */
-export async function claimNext(db: D1Database): Promise<QueuedArticle | null> {
-  const row = await db
-    .prepare(
-      `SELECT id, url, published, title_en AS titleEn, attempts
-       FROM articles WHERE status = 'pending'
-       ORDER BY published DESC LIMIT 1`,
-    )
-    .first<QueuedArticle>();
-  if (!row) return null;
-
+export async function claimNext(): Promise<QueuedArticle | null> {
   const now = new Date().toISOString();
-  const updated = await db
-    .prepare(
-      `UPDATE articles SET status = 'translating', attempts = attempts + 1, updated_at = ?
-       WHERE id = ? AND status = 'pending'`,
-    )
-    .bind(now, row.id)
-    .run();
-
-  // Lost the race: another invocation claimed it between the SELECT and the
-  // UPDATE. Not an error — there is simply nothing for this one to do.
-  if (!updated.meta.changes) return null;
-  return { ...row, attempts: row.attempts + 1 };
+  const rows = await sql<QueuedArticle>(
+    `UPDATE articles SET status = 'translating', attempts = attempts + 1, updated_at = $1
+     WHERE id = (
+       SELECT id FROM articles WHERE status = 'pending' ORDER BY published DESC LIMIT 1
+     ) AND status = 'pending'
+     RETURNING id, url, published, title_en AS "titleEn", attempts`,
+    [now],
+  );
+  return rows[0] ?? null;
 }
 
 const STALE_MS = 60 * 60 * 1000;
@@ -119,49 +93,40 @@ const STALE_MS = 60 * 60 * 1000;
 /**
  * Return abandoned claims to the queue.
  *
- * A Worker killed mid-article leaves its row in `translating` with no one to
- * finish it. Nothing else in the system would ever move it, so the pipeline
- * would slowly accumulate invisible articles — the worst kind of failure,
- * because the site keeps working and only the archive slowly falls behind.
+ * A process killed mid-article leaves its row in `translating` with no one to
+ * finish it. Nothing else would ever move it, so the archive would silently
+ * fall behind.
  */
-export async function reclaimStale(db: D1Database): Promise<number> {
+export async function reclaimStale(): Promise<number> {
   const cutoff = new Date(Date.now() - STALE_MS).toISOString();
-  const res = await db
-    .prepare(
-      `UPDATE articles SET status = 'pending', last_error = 'reclaimed after a stale claim', updated_at = ?
-       WHERE status = 'translating' AND updated_at < ?`,
-    )
-    .bind(new Date().toISOString(), cutoff)
-    .run();
-  return res.meta.changes ?? 0;
+  const rows = await sql<{ id: string }>(
+    `UPDATE articles SET status = 'pending', last_error = 'reclaimed after a stale claim', updated_at = $1
+     WHERE status = 'translating' AND updated_at < $2 RETURNING id`,
+    [new Date().toISOString(), cutoff],
+  );
+  return rows.length;
 }
 
 /**
  * Record the fetched body, before translation.
  *
- * Deliberately does not touch `image_key`. Re-queuing an article to re-translate
- * it re-fetches the source too, and if the banner happens to be unreachable at
- * that moment, writing null here would discard an image the row already has.
- * The key is set separately, only once the bytes are actually in R2.
+ * Deliberately does not touch `image_key`: re-queuing an article re-fetches the
+ * source, and an unreachable banner must not discard an image the row has.
  */
 export async function saveSource(
-  db: D1Database,
   id: string,
   fields: { titleEn: string; contentEn: string },
 ): Promise<void> {
-  await db
-    .prepare(
-      `UPDATE articles
-       SET title_en = ?, content_en = ?, content_en_chars = ?, updated_at = ?
-       WHERE id = ?`,
-    )
-    .bind(fields.titleEn, fields.contentEn, fields.contentEn.length, new Date().toISOString(), id)
-    .run();
+  await sql(
+    `UPDATE articles
+     SET title_en = $1, content_en = $2, content_en_chars = $3, updated_at = $4
+     WHERE id = $5`,
+    [fields.titleEn, fields.contentEn, fields.contentEn.length, new Date().toISOString(), id],
+  );
 }
 
-/** Publish a translated article, in both the base table and the FTS index. */
+/** Publish a translated article. The generated search_en column follows. */
 export async function publish(
-  db: D1Database,
   id: string,
   fields: {
     titleZh: string;
@@ -171,66 +136,38 @@ export async function publish(
   },
 ): Promise<void> {
   const now = new Date().toISOString();
-
-  // The FTS row goes first. FTS5 reads the old row to work out which index
-  // entries to remove; updating the base table first leaves it looking at the
-  // new values and corrupts the virtual table with SQLITE_CORRUPT_VTAB.
-  await db.prepare(`DELETE FROM articles_fts WHERE id = ?`).bind(id).run();
-
-  await db
-    .prepare(
-      `UPDATE articles
-       SET title_zh = ?, content_zh = ?, status = 'published', model = ?,
-           translated_at = ?, last_error = NULL, updated_at = ?
-       WHERE id = ?`,
-    )
-    .bind(fields.titleZh, fields.contentZh, fields.model, now, now, id)
-    .run();
-
-  const row = await db
-    .prepare(`SELECT title_zh AS t, content_zh AS c FROM articles WHERE id = ?`)
-    .bind(id)
-    .first<{ t: string; c: string }>();
-  if (!row) return;
-
-  await db
-    .prepare(`INSERT INTO articles_fts (id, title_seg, body_seg) VALUES (?, ?, ?)`)
-    .bind(id, encodeIndex(row.t), encodeIndex(row.c))
-    .run();
-
-  // The English original is already in the row — it arrived with the body, not
-  // with the translation — so the English index is filled from the base table
-  // rather than from a parameter, and it keeps working for a re-publish.
-  const en = await db
-    .prepare(`SELECT title_en AS t, content_en AS c FROM articles WHERE id = ?`)
-    .bind(id)
-    .first<{ t: string; c: string }>();
-  if (!en) return;
-
-  await db.prepare(`DELETE FROM en_fts WHERE id = ?`).bind(id).run();
-  await db
-    .prepare(`INSERT INTO en_fts (id, title_en, body_en) VALUES (?, ?, ?)`)
-    .bind(id, en.t, en.c ?? "")
-    .run();
+  await sql(
+    `UPDATE articles
+     SET title_zh = $1, content_zh = $2, status = 'published', model = $3,
+         translated_at = $4, last_error = NULL, updated_at = $5
+     WHERE id = $6`,
+    [fields.titleZh, fields.contentZh, fields.model, now, now, id],
+  );
 }
 
 /** Give up on an article, keeping the reason. */
 export async function reject(
-  db: D1Database,
   id: string,
   error: string,
   status: ArticleStatus = "rejected",
 ): Promise<void> {
-  await db
-    .prepare(`UPDATE articles SET status = ?, last_error = ?, updated_at = ? WHERE id = ?`)
-    .bind(status, error.slice(0, 900), new Date().toISOString(), id)
-    .run();
+  await sql(`UPDATE articles SET status = $1, last_error = $2, updated_at = $3 WHERE id = $4`, [
+    status,
+    error.slice(0, 900),
+    new Date().toISOString(),
+    id,
+  ]);
 }
 
 /** Put a claim back without counting it as an attempt against the article. */
-export async function release(db: D1Database, id: string, error: string | null): Promise<void> {
-  await db
-    .prepare(`UPDATE articles SET status = 'pending', last_error = ?, updated_at = ? WHERE id = ?`)
-    .bind(error ? error.slice(0, 900) : null, new Date().toISOString(), id)
-    .run();
+export async function release(id: string, error: string | null): Promise<void> {
+  await sql(
+    `UPDATE articles SET status = 'pending', last_error = $1, updated_at = $2 WHERE id = $3`,
+    [error ? error.slice(0, 900) : null, new Date().toISOString(), id],
+  );
+}
+
+/** Record the banner key once the bytes are in storage. */
+export async function setImageKey(id: string, key: string): Promise<void> {
+  await sql(`UPDATE articles SET image_key = $1 WHERE id = $2`, [key, id]);
 }

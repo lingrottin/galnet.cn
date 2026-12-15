@@ -1,4 +1,3 @@
-
 # GalNet.cn API 文档
 
 ## 约定
@@ -46,7 +45,7 @@ curl "https://galnet.cn/api/articles?year=3309&month=7&limit=2"
       "title": { "en": "...", "zh": "..." },
       "body": { "en": "...", "zh": "..." },
       "image": { "key": "…", "url": "https://galnet.cn/img/…" },
-      "model": "qwen3.8-flash",
+      "model": "hy4-flash",
       "translated_at": "2026-12-14T02:04:00.000Z",
       "updated_at": "2026-12-14T02:04:00.000Z"
     }
@@ -74,13 +73,10 @@ curl "https://galnet.cn/api/articles/the-hunt-for-the-dedicant"
 
 ## 限速
 
-每个客户端每分钟 **60 次**请求。
+网关按客户端 IP 限速，**每秒 1 次**请求。超限时网关直接返回 `429`：
 
-超限返回 `429`，带 `Retry-After` 头：
-
-```
-HTTP/1.1 429 Too Many Requests
-Retry-After: 60
+```json
+{ "code": "EXCEED_RATELIMIT", "message": "Client ... exceeds rate limit." }
 ```
 
 ## 数据说明
@@ -88,8 +84,7 @@ Retry-After: 60
 - **日期是游戏内日期**。`3309-07-20` 对应现实中的 2023 年，不是笔误。转换规则是游戏内年份 =
   现实年份 + 1286。
 - **`body` 的段落分隔是 `\n\n`**。正文是纯文本，不含 Markdown 或 HTML。
-- **译文是模型生成的**，`model` 字段记录了是哪一次。早期文章用的是 `hy4-flash`，新的是
-  `qwen3.8-flash`。
+- **译文是模型生成的**，`model` 字段记录了是哪一次。早期文章用的是 `hy4-flash`，新的是 `hy4-flash`。
 - **`image` 可能为 `null`**。3,416 篇里有 35 篇没有配图。
 - **`updated_at` 是入库时间，不是文章时间**。文章发布后内容不再变，所以拿它做 `If-Modified-Since`
   之类的判断没有意义。

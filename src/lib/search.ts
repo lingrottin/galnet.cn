@@ -1,18 +1,12 @@
 /**
  * Search over the article archive.
  *
- * The index stores bigram-encoded text (see segment.ts), which is unsearchable
- * but is never read back: results are fetched from `articles` and snippets are
- * built from the original Chinese. That is the reason bodies live twice.
+ * Chinese queries use pg_bigm GIN indexes over ILIKE substring matches; English
+ * queries use the generated `search_en` tsvector. Snippets are always generated
+ * from the stored original text, never from an index.
  */
-import {
-  encodeEnglishQuery,
-  encodeIndex,
-  encodeQuery,
-  isLatinQuery,
-  latinTerms,
-  needsLikeFallback,
-} from "./segment.ts";
+import { sql } from "./pg.ts";
+import { englishTsQuery, isLatinQuery, latinTerms, likePattern, searchTerms } from "./segment.ts";
 
 export interface SearchHit {
   id: string;
@@ -33,21 +27,25 @@ interface Row {
   score: number;
 }
 
+interface EnglishRow {
+  id: string;
+  published: string;
+  title_zh: string;
+  title_en: string;
+  content_en: string | null;
+  score: number;
+}
+
 const CONTEXT = 40; // characters of context on each side
 const MAX_HITS = 50;
 
 /**
  * Build a readable excerpt around the query terms, marking every hit.
  *
- * Cannot use FTS5's snippet(): the indexed text is bigrams, so it would emit
- * 「【塔族】族打 打算 算攻」. Highlighting therefore happens here, on the原文.
- *
  * Every term is marked, not just the first, because a two-word query is
- * usually an entity plus a context word (「参议员 帕特雷乌斯」) and only
- * showing one of them makes it hard to see why a result matched.
- *
- * The window centres on the earliest match. Marks are applied right-to-left so
- * inserting a tag cannot shift positions that are still to be processed.
+ * usually an entity plus a context word. The window centres on the earliest
+ * match; marks are applied right-to-left so inserting a tag cannot shift
+ * positions still to be processed.
  */
 export function makeSnippet(text: string, terms: string[]): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -70,7 +68,7 @@ export function makeSnippet(text: string, terms: string[]): string {
 
   hits.sort((a, b) => a.start - b.start);
 
-  const first = hits[0];
+  const first = hits[0]!;
   const start = Math.max(0, first.start - CONTEXT);
   const end = Math.min(flat.length, first.end + CONTEXT);
 
@@ -98,113 +96,75 @@ export function makeSnippet(text: string, terms: string[]): string {
 /**
  * Run a search.
  *
- * Two paths. Bigram-encoded phrases cover multi-character queries and are the
- * normal case. A query containing a single Han character cannot match a bigram
- * index at all — a one-character phrase is not representable — so it falls back
- * to a LIKE scan. That is acceptable here because the table is small (a few
- * thousand rows, single-digit milliseconds unsorted) and because the
- * alternative is silently returning nothing.
+ * Chinese and English take separate paths because they search different
+ * columns with different matching rules; the result sets are not merged.
  */
-export async function search(db: D1Database, query: string): Promise<SearchHit[]> {
+export async function search(query: string): Promise<SearchHit[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
-
-  const terms =
-    trimmed.match(
-      /[A-Za-z0-9][A-Za-z0-9'’._-]*(?:\s+[A-Za-z0-9][A-Za-z0-9'’._-]*)*|[\u3400-\u4dbf\u4e00-\u9fff]+/g,
-    ) ?? [];
-
-  // English goes to its own index. The two indexes cannot be merged into one
-  // result list: bm25 scores are computed per index and are not comparable
-  // across them, so mixing would need a normalisation nobody can justify.
-  if (isLatinQuery(trimmed)) return searchEnglish(db, trimmed);
-
-  if (needsLikeFallback(trimmed)) {
-    const rows = await likeScan(db, trimmed, terms);
-    return rows.map((r) => ({ ...toHit(r), snippet: makeSnippet(r.content_zh, terms) }));
-  }
-
-  const expr = encodeQuery(trimmed);
-  if (!expr) return [];
-
-  // Column weights must match the order declared in the schema: title 5x body.
-  const { results } = await db
-    .prepare(
-      `SELECT a.id, a.published, a.title_zh, a.title_en, a.content_zh,
-              bm25(articles_fts, 0, 5.0, 1.0) AS score
-       FROM articles_fts f
-       JOIN articles a ON a.id = f.id
-       WHERE articles_fts MATCH ? AND a.status = 'published'
-       ORDER BY score
-       LIMIT ?`,
-    )
-    .bind(expr, MAX_HITS)
-    .all<Row>();
-
-  return (results ?? []).map((r) => ({ ...toHit(r), snippet: makeSnippet(r.content_zh, terms) }));
+  if (isLatinQuery(trimmed)) return searchEnglish(trimmed);
+  return searchChinese(trimmed);
 }
 
 /**
- * Search the English originals.
+ * Chinese (or mixed-script) search: every term must appear in title or body.
  *
- * Separate from the Chinese path because the index is a different table with a
- * different tokenization, and because the snippet has to come from
- * `content_en` rather than `content_zh` — the match is on the original, so the
- * Chinese rendering has no reason to contain the query at all.
- *
- * Rows still come from `articles`, so the visibility predicate and the display
- * fields stay the single source they are everywhere else.
+ * pg_bigm indexes answer the ILIKE '%term%' predicates; the OR inside a term
+ * means a single term can hit either column. Ordering puts title hits first,
+ * then newest — a simpler, stable ranking than FTS5 bm25.
  */
-async function searchEnglish(db: D1Database, query: string): Promise<SearchHit[]> {
-  const expr = encodeEnglishQuery(query);
-  if (!expr) return [];
+async function searchChinese(trimmed: string): Promise<SearchHit[]> {
+  const terms = searchTerms(trimmed);
+  if (!terms.length) return [];
 
-  const { results } = await db
-    .prepare(
-      `SELECT a.id, a.published, a.title_zh, a.title_en, a.content_zh,
-              bm25(en_fts, 0, 5.0, 1.0) AS score
-       FROM en_fts f
-       JOIN articles a ON a.id = f.id
-       WHERE en_fts MATCH ? AND a.status = 'published'
-       ORDER BY score
-       LIMIT ?`,
-    )
-    .bind(expr, MAX_HITS)
-    .all<Row>();
+  const params = terms.map(likePattern);
+  const perTerm = terms
+    .map((_, i) => `(title_zh ILIKE $${i + 1} OR content_zh ILIKE $${i + 1})`)
+    .join(" AND ");
+  const titleHit = terms.map((_, i) => `title_zh ILIKE $${i + 1}`).join(" OR ");
+  const limitParam = `$${terms.length + 1}`;
 
-  // Highlight on the English body, which is what was searched.
-  const { results: bodies } = await db
-    .prepare(
-      `SELECT id, content_en FROM articles
-       WHERE id IN (${(results ?? []).map(() => "?").join(", ") || "NULL"})`,
-    )
-    .bind(...(results ?? []).map((r) => r.id))
-    .all<{ id: string; content_en: string }>();
-
-  const byId = new Map((bodies ?? []).map((r) => [r.id, r.content_en]));
-  const terms = latinTerms(query);
-
-  return (results ?? []).map((r) => ({
-    ...toHit(r),
-    snippet: makeSnippet(byId.get(r.id) ?? "", terms),
-  }));
+  const rows = await sql<Row>(
+    `SELECT id, published, title_zh, title_en, content_zh,
+            CASE WHEN ${titleHit} THEN 0 ELSE 1 END AS score
+     FROM articles
+     WHERE status = 'published' AND ${perTerm}
+     ORDER BY score, published DESC, id
+     LIMIT ${limitParam}`,
+    [...params, MAX_HITS],
+  );
+  return rows.map((r) => ({ ...toHit(r), snippet: makeSnippet(r.content_zh, terms) }));
 }
 
-async function likeScan(db: D1Database, query: string, _terms: string[]): Promise<Row[]> {
-  const pattern = `%${query.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-  const { results } = await db
-    .prepare(
-      `SELECT id, published, title_zh, title_en, content_zh,
-              CASE WHEN title_zh LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END AS score
-       FROM articles
-       WHERE status = 'published'
-         AND (content_zh LIKE ? ESCAPE '\\' OR title_zh LIKE ? ESCAPE '\\')
-       ORDER BY score, published DESC
-       LIMIT ?`,
-    )
-    .bind(pattern, pattern, pattern, MAX_HITS)
-    .all<Row>();
-  return results ?? [];
+/**
+ * English search over the generated tsvector, with prefix matching.
+ *
+ * Rows still come from `articles`; the snippet is highlighted on the English
+ * body because the Chinese rendering may not contain the query at all.
+ */
+async function searchEnglish(query: string): Promise<SearchHit[]> {
+  const expr = englishTsQuery(query);
+  if (!expr) return [];
+
+  const rows = await sql<EnglishRow>(
+    `SELECT id, published, title_zh, title_en, content_en,
+            ts_rank(search_en, to_tsquery('english', $1)) AS score
+     FROM articles
+     WHERE status = 'published' AND search_en @@ to_tsquery('english', $1)
+     ORDER BY score DESC, published DESC, id
+     LIMIT $2`,
+    [expr, MAX_HITS],
+  );
+
+  const terms = latinTerms(query);
+  return rows.map((r) => ({
+    id: r.id,
+    published: r.published,
+    titleZh: r.title_zh,
+    titleEn: r.title_en,
+    score: r.score,
+    snippet: makeSnippet(r.content_en ?? "", terms),
+  }));
 }
 
 function toHit(r: Row): Omit<SearchHit, "snippet"> {
@@ -215,80 +175,4 @@ function toHit(r: Row): Omit<SearchHit, "snippet"> {
     titleEn: r.title_en,
     score: r.score,
   };
-}
-
-/**
- * Insert or replace one article, keeping the FTS index in step.
- *
- * The delete-then-insert order is not stylistic. FTS5 reads the old row to work
- * out which index entries to remove; updating the base table first leaves it
- * looking at the new values and corrupts the virtual table with
- * SQLITE_CORRUPT_VTAB. So the index row goes first, always.
- */
-export async function upsertArticle(
-  db: D1Database,
-  a: {
-    id: string;
-    url: string;
-    published: string;
-    titleEn: string;
-    titleZh: string;
-    contentZh: string;
-    /** The Frontier original. Indexed separately for English search. */
-    contentEn?: string | null;
-    contentEnChars: number;
-    imageKey?: string | null;
-    status?: string;
-    model?: string | null;
-  },
-): Promise<void> {
-  const now = new Date().toISOString();
-
-  await db.prepare(`DELETE FROM articles_fts WHERE id = ?`).bind(a.id).run();
-
-  await db
-    .prepare(
-      `INSERT INTO articles
-         (id, url, published, title_en, title_zh, content_zh, content_en_chars,
-          image_key, status, model, translated_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         title_en = excluded.title_en,
-         title_zh = excluded.title_zh,
-         content_zh = excluded.content_zh,
-         content_en_chars = excluded.content_en_chars,
-         image_key = excluded.image_key,
-         status = excluded.status,
-         model = excluded.model,
-         translated_at = excluded.translated_at,
-         updated_at = excluded.updated_at`,
-    )
-    .bind(
-      a.id,
-      a.url,
-      a.published,
-      a.titleEn,
-      a.titleZh,
-      a.contentZh,
-      a.contentEnChars,
-      a.imageKey ?? null,
-      a.status ?? "published",
-      a.model ?? null,
-      a.model ? now : null,
-      now,
-      now,
-    )
-    .run();
-
-  await db
-    .prepare(`INSERT INTO articles_fts (id, title_seg, body_seg) VALUES (?, ?, ?)`)
-    .bind(a.id, encodeIndex(a.titleZh), encodeIndex(a.contentZh))
-    .run();
-
-  // The English index, same delete-then-insert order and for the same reason.
-  await db.prepare(`DELETE FROM en_fts WHERE id = ?`).bind(a.id).run();
-  await db
-    .prepare(`INSERT INTO en_fts (id, title_en, body_en) VALUES (?, ?, ?)`)
-    .bind(a.id, a.titleEn, a.contentEn ?? "")
-    .run();
 }

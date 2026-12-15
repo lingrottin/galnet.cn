@@ -1,7 +1,6 @@
 ---
-import { env } from "cloudflare:workers";
+import { countPublished, listRecent, lastUpdated } from "../lib/articles.ts";
 import Layout from "../layouts/Base.astro";
-import { listRecent, lastUpdated } from "../lib/articles.ts";
 import { formatGalnetCompact, toGalnet } from "../lib/galnet-time.ts";
 
 // D1 is only readable at request time, so this page opts out of prerendering.
@@ -9,11 +8,9 @@ import { formatGalnetCompact, toGalnet } from "../lib/galnet-time.ts";
 export const prerender = false;
 
 const [recent, updatedAt, total] = await Promise.all([
-    listRecent(env.DB, 10),
-    lastUpdated(env.DB),
-    env.DB.prepare(`SELECT count(*) AS n FROM articles WHERE status = 'published'`).first<{
-        n: number;
-    }>(),
+    listRecent(10),
+    lastUpdated(),
+    countPublished(),
 ]);
 
 /**
@@ -38,7 +35,7 @@ const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
 -->
 <Layout
     title="GalNet 中文档案"
-    description={`Elite Dangerous 的 GalNet 宇宙新闻中文档案：从 3301 年第一期到最新一期，共 ${total?.n ?? 0} 篇文章，中英双语对照，支持全文搜索与按年月浏览。译自 Frontier 官方原文，由语言模型逐篇翻译，术语统一。`}
+    description={`Elite Dangerous 的 GalNet 宇宙新闻中文档案：从 3301 年第一期到最新一期，共 ${total} 篇文章，中英双语对照，支持全文搜索与按年月浏览。译自 Frontier 官方原文，由语言模型逐篇翻译，术语统一。`}
 >
     <h1 class="mb-3 text-4xl font-modern font-bold">GalNet 中文档案</h1>
     {updatedAt && (

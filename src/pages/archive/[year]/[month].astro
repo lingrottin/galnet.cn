@@ -1,12 +1,11 @@
 ---
-import { env } from "cloudflare:workers";
 import Layout from "../../../layouts/Base.astro";
 import { listByMonth } from "../../../lib/articles.ts";
 
 export const prerender = false;
 
 const { year, month } = Astro.params;
-const articles = await listByMonth(env.DB, year!, month!);
+const articles = await listByMonth(year!, month!);
 
 /** Flatten a body onto one line for the preview; see index.astro. */
 const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();

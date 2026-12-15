@@ -13,13 +13,12 @@
  */
 import rss from "@astrojs/rss";
 import type { APIContext } from "astro";
-import { env } from "cloudflare:workers";
 import { listRecent } from "../lib/articles.ts";
 
 export const prerender = false;
 
 export async function GET(context: APIContext) {
-  const articles = await listRecent(env.DB, 20);
+  const articles = await listRecent(20);
 
   return rss({
     title: "GalNet 中文档案",

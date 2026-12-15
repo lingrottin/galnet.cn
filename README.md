@@ -10,18 +10,39 @@ Full archive and Chinese translation for GalNet (in-game Galactic news from Elit
 
 ## Deploy it Yourself
 
-You may need a Cloudflare account **with a valid payment method** to deploy GalNet.cn.
+The site runs on Tencent Cloud CloudBase: an HTTP cloud function serves the Astro site, an Event
+cloud function runs the update pipeline on a timer, PostgreSQL holds the articles and glossary, and
+CloudBase PG storage holds the banners. AI translation uses CloudBase AI's managed `cloudbase` group
+(hy4-flash), billed to the environment's plan — no separate model API key.
 
-First, you need to crawl GalNet news from
+You need a CloudBase environment with PostgreSQL and CloudBase AI enabled.
+
+First, crawl GalNet news from
 [official Frontier website](https://www.elitedangerous.com/news/galnet/) with
 [galnet-crawler](https://github.com/lingrottin/galnet-crawler).
 
-Then, you need to translate them to Chinese (or other languages based on your needs) to create a
-starting dataset for the website.
+Then translate them (or import existing translations) to create a starting dataset for the website.
 
-Finally, you can import those articles to your Cloudflare D1 database, and add the bindings to
-[the Workers configuration file](./cloudflare.config.ts), and deploy the website with
-[Cloudflare CLI](https://developers.cloudflare.com/cf/). (Wrangler does not work!)
+Apply the schema in [`cloudbase/migrations`](./cloudbase/migrations) through the CloudBase CLI or
+console. Import the archive with:
+
+```sh
+node --env-file=.env.cloudbase scripts/import-pg.ts --out cloudbase-import/pg-import.jsonl
+node --env-file=.env.cloudbase scripts/apply-pg-import.ts
+node --env-file=.env.cloudbase scripts/images-cloudbase.ts
+```
+
+Build and deploy the two functions:
+
+```sh
+pnpm build:cloudbase          # cloudbase-dist/galnet-web + galnet-pipeline
+```
+
+Deploy each directory as a cloud function with the CloudBase CLI or the CloudBase MCP tools, set
+`CLOUDBASE_ENV_ID` and `CLOUDBASE_API_KEY` as function environment variables, bind the gateway
+routes `/` and `/api` to `galnet-web`, and add a timer trigger to `galnet-pipeline`. Full steps are
+in [AGENTS.md](./AGENTS.md) and
+[docs/auto-update-pipeline.zh.md](./docs/auto-update-pipeline.zh.md).
 
 Having an AI agent to do those is recommended.
 

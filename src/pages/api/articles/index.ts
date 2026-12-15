@@ -20,26 +20,19 @@
  *   - **D1 is the source.** Same rows the site reads, so an article is in the
  *     API the moment it is published, with no separate export step.
  *
- *   - **Rate limited per client.** See ../../lib/api/ratelimit.ts.
+ *   - **Rate limited per client at the gateway.** See API docs.
  */
 import type { APIRoute } from "astro";
-import { env } from "cloudflare:workers";
 import { listArticles, QueryError } from "../../../lib/api/query.ts";
-import { enforceRateLimit } from "../../../lib/api/ratelimit.ts";
 import { errorResponse } from "../../../lib/api/http.ts";
 
 export const prerender = false;
 
 export const GET: APIRoute = async ({ request }) => {
-  // Checked before any query is prepared: an unauthenticated endpoint's only
-  // protection on the database is this, so it cannot come after the work.
-  const limited = await enforceRateLimit(request, env.API_RATE_LIMITER);
-  if (limited) return limited;
-
   const params = new URL(request.url).searchParams;
 
   try {
-    return await listArticles(env.DB, params, new URL(request.url).origin);
+    return await listArticles(params, new URL(request.url).origin);
   } catch (err) {
     // A bad query parameter is the caller's problem, but it must not look like
     // a server fault — the distinction is what tells a client whether to retry.
