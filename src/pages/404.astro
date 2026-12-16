@@ -1,0 +1,755 @@
+---
+import { UserRound } from "@lucide/astro";
+
+import Base from "../layouts/Base.astro";
+import CobraMk3 from "../../public/cobra-mk3.svg";
+import FleetCarrier from "../../public/fleet-carrier.svg";
+---
+
+<Base title="页面未找到" description="您访问的页面不存在。" noindex>
+        {/* 宽屏：模仿《精英：危险》的重部署界面。所有标签保持英文。 */}
+        <div class="game">
+            <div class="frame">
+                <header class="hdr">
+                    <div>
+                        <h1 class="title">404 PAGE NOT FOUND</h1>
+                        <div class="date" id="game-date">
+                            —
+                        </div>
+                    </div>
+                    <div class="pilot">
+                        <div class="pilot-text">
+                            <div class="pilot-name">CMDR GALNET.CN READER</div>
+                            <div class="pilot-balance">
+                                <span id="balance-top">—</span> CR
+                                <svg class="cr-tri" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M12 4 21.5 20.5H2.5Z" fill="currentColor"></path>
+                                </svg>
+                            </div>
+                        </div>
+                        <div class="avatar" aria-hidden="true">
+                            <UserRound />
+                        </div>
+                    </div>
+                </header>
+                <div class="header-rule"></div>
+
+                <div class="main">
+                    <div class="left">
+                        <section class="panel ship-panel">
+                            <div class="panel-body">
+                                <div class="panel-id">
+                                    <div class="ship-model">COBRA MK III</div>
+                                    <div class="ship-name">ARCHIVE RUNNER | GN-404</div>
+                                </div>
+                                <CobraMk3 class="wire-ship" />
+                                <div class="modules">
+                                    <span>MODULES</span>
+                                    <span>29/29</span>
+                                </div>
+                            </div>
+                            <div class="panel-footer vessel-footer">
+                                <span>VESSEL SELECTION</span>
+                                <span class="vessel-price" id="vessel-price">
+                                    —
+                                </span>
+                            </div>
+                        </section>
+
+                        <section class="panel location-panel">
+                            <div class="panel-body">
+                                <div class="loc-id">
+                                    <div class="system">GALNET.CN</div>
+                                    <div class="place">HOMEPAGE</div>
+                                </div>
+                                <FleetCarrier class="fleet-carrier" />
+                                <div class="distance">
+                                    <div class="distance-label">DISTANCE</div>
+                                    <div class="distance-value" id="distance-value">
+                                        —
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="panel-footer location-footer">
+                                <span>REDEPLOY LOCATION</span>
+                                <span class="place-value">HOMEPAGE</span>
+                            </div>
+                        </section>
+
+                        <section class="panel crew-panel">
+                            <div class="panel-body crew-body" aria-hidden="true">
+                                <UserRound />
+                            </div>
+                            <div class="panel-footer crew-footer">
+                                <span>CREW</span>
+                            </div>
+                        </section>
+
+                        <a
+                            class="panel support-panel"
+                            href="https://www.elitedangerous.com/store"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            <div class="panel-body support-body">
+                                <svg class="support-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M12 3 22 21H2Z" fill="currentColor"></path>
+                                </svg>
+                            </div>
+                            <div class="panel-footer support-footer">
+                                <span>FINANCIAL SUPPORT</span>
+                            </div>
+                        </a>
+                    </div>
+
+                    <aside class="right">
+                        <div class="costs">
+                            <h2 class="costs-title">REDEPLOYMENT COSTS</h2>
+                            <div class="costs-rule"></div>
+                            <div class="cost-row">
+                                <span class="cost-label">HULL COST</span>
+                                <span class="cost-value" id="hull-cost">
+                                    —
+                                </span>
+                            </div>
+                            <div class="cost-row">
+                                <span class="cost-label">MODULES COST</span>
+                                <span class="cost-value" id="modules-cost">
+                                    —
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="totals">
+                            <div class="totals-rule"></div>
+                            <div class="total-row pay">
+                                <span class="label">TOTAL TO PAY</span>
+                                <span class="value" id="total-pay">
+                                    —
+                                </span>
+                            </div>
+                            <div class="total-row remaining">
+                                <span class="label">REMAINING BALANCE</span>
+                                <span class="value" id="balance-remaining">
+                                    —
+                                </span>
+                            </div>
+                            <a class="redirect" href="/">
+                                REDIRECT
+                            </a>
+                        </div>
+                    </aside>
+                </div>
+            </div>
+        </div>
+
+        {/* 竖屏（非宽屏）：经典的中文 404 提示。 */}
+        <div class="classic">
+            <div class="classic-inner">
+                <p class="classic-code">404</p>
+                <h1 class="classic-title">页面未找到</h1>
+                <p class="classic-text">抱歉，您访问的页面不存在，可能已被移除或地址有误。</p>
+                <a class="classic-home" href="/">
+                    返回首页
+                </a>
+            </div>
+        </div>
+
+        <script is:inline>
+            (() => {
+                const MONTHS = [
+                    "JAN",
+                    "FEB",
+                    "MAR",
+                    "APR",
+                    "MAY",
+                    "JUN",
+                    "JUL",
+                    "AUG",
+                    "SEP",
+                    "OCT",
+                    "NOV",
+                    "DEC",
+                ];
+                const setText = (id, text) => {
+                    const el = document.getElementById(id);
+                    if (el) el.textContent = text;
+                };
+                const credits = (n) => n.toLocaleString("en-US") + " CR";
+
+                const now = new Date();
+                const day = String(now.getUTCDate()).padStart(2, "0");
+                const year = now.getUTCFullYear() + 1286;
+                setText("game-date", day + " " + MONTHS[now.getUTCMonth()] + " " + year);
+
+                const distance = (20 + Math.random() * 160).toFixed(2);
+                setText("distance-value", distance + "LY");
+
+                const hull = 60000 + Math.floor(Math.random() * 940000);
+                const modules = 20000 + Math.floor(Math.random() * 380000);
+                const total = hull + modules;
+                // The visitor must always be able to afford the redeployment.
+                const topBalance = total + 1 + Math.floor(Math.random() * 4000000000);
+                const remaining = topBalance - total;
+
+                setText("hull-cost", credits(hull));
+                setText("modules-cost", credits(modules));
+                setText("vessel-price", credits(total));
+                setText("total-pay", credits(total));
+                setText("balance-top", topBalance.toLocaleString("en-US"));
+                setText("balance-remaining", credits(remaining));
+            })();
+        </script>
+
+        <style is:global>
+            /* Eurotype (QualiType, 1992), SIL OFL 1.1. Source: CTAN qualitype.
+               License text: public/fonts/COPYING-QUALITYPE */
+            @font-face {
+                font-family: "Eurotype";
+                src: url("/fonts/QTEurotype.woff2") format("woff2");
+                font-weight: 400;
+                font-style: normal;
+                font-display: swap;
+            }
+            *,
+            *::before,
+            *::after {
+                box-sizing: border-box;
+            }
+            /* ---------- 宽屏游戏界面 ---------- */
+            .game {
+                --px: min(100vw / 1708, 100vh / 961);
+                display: none;
+                position: fixed;
+                inset: 0;
+                z-index: 50;
+                width: 100%;
+                height: 100vh;
+                height: 100dvh;
+                overflow: hidden;
+                color: #f5f3ee;
+                font-family:
+                    "Eurotype",
+                    system-ui,
+                    -apple-system,
+                    "Segoe UI",
+                    Roboto,
+                    "Helvetica Neue",
+                    Arial,
+                    sans-serif;
+                font-synthesis: none;
+                background: #000;
+            }
+            @supports (height: 100dvh) {
+                .game {
+                    --px: min(100vw / 1708, 100dvh / 961);
+                }
+            }
+            .frame {
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%);
+                width: calc(var(--px) * 1708);
+                height: calc(var(--px) * 961);
+                padding: calc(var(--px) * 46) calc(var(--px) * 79) calc(var(--px) * 38);
+                display: flex;
+                flex-direction: column;
+            }
+
+            .hdr {
+                display: flex;
+                justify-content: space-between;
+                align-items: flex-start;
+                gap: calc(var(--px) * 24);
+            }
+            .title {
+                margin: 0;
+                font-size: calc(var(--px) * 33);
+                line-height: 1.12;
+                font-weight: 400;
+                letter-spacing: calc(var(--px) * 1.6);
+                text-transform: uppercase;
+                color: #f5f3ee;
+            }
+            .date {
+                margin-top: calc(var(--px) * 8);
+                font-size: calc(var(--px) * 17);
+                line-height: 1.2;
+                letter-spacing: calc(var(--px) * 1);
+                color: #d9791f;
+                text-transform: uppercase;
+            }
+            .pilot {
+                display: flex;
+                align-items: flex-start;
+                gap: calc(var(--px) * 12);
+                flex: none;
+            }
+            .pilot-text {
+                text-align: right;
+            }
+            .pilot-name {
+                font-size: calc(var(--px) * 24);
+                line-height: 1.15;
+                letter-spacing: calc(var(--px) * 0.6);
+                text-transform: uppercase;
+                white-space: nowrap;
+            }
+            .pilot-balance {
+                margin-top: calc(var(--px) * 8);
+                display: flex;
+                align-items: center;
+                justify-content: flex-end;
+                gap: calc(var(--px) * 5);
+                font-size: calc(var(--px) * 18);
+                line-height: 1.2;
+                letter-spacing: calc(var(--px) * 0.5);
+                color: #d9791f;
+                white-space: nowrap;
+            }
+            .cr-tri {
+                width: calc(var(--px) * 14);
+                height: calc(var(--px) * 14);
+                flex: none;
+                color: #d9791f;
+            }
+            .avatar {
+                width: calc(var(--px) * 64);
+                height: calc(var(--px) * 64);
+                flex: none;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: #34373b;
+                border: calc(var(--px) * 2) solid #9a9a9a;
+                color: #8f9499;
+            }
+            .avatar svg {
+                width: 72%;
+                height: 72%;
+                stroke-width: 1.5;
+            }
+            .header-rule {
+                flex: none;
+                height: calc(var(--px) * 2);
+                margin-top: calc(var(--px) * 22);
+                background: #4b4f55;
+            }
+
+            .main {
+                flex: 1;
+                min-height: 0;
+                display: flex;
+                gap: calc(var(--px) * 70);
+                margin-top: calc(var(--px) * 34);
+            }
+            .left {
+                width: calc(var(--px) * 968);
+                flex: none;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                grid-template-rows: calc(var(--px) * 420) calc(var(--px) * 197);
+                gap: calc(var(--px) * 22);
+                align-content: start;
+            }
+            .right {
+                flex: 1;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+            }
+
+            .panel {
+                position: relative;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+                border: calc(var(--px) * 1) solid rgba(183, 119, 51, 0.35);
+                background: #15110c;
+            }
+            .panel-body {
+                position: relative;
+                flex: 1;
+                min-height: 0;
+                overflow: hidden;
+            }
+            .panel-footer {
+                flex: none;
+                height: calc(var(--px) * 50);
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: calc(var(--px) * 2);
+                text-transform: uppercase;
+                letter-spacing: calc(var(--px) * 1.2);
+                font-size: calc(var(--px) * 17);
+                line-height: 1.15;
+            }
+
+            /* 左上：舰船线稿 */
+            .ship-panel .panel-body {
+                background-color: #22180d;
+                background-image:
+                    radial-gradient(ellipse at 50% 45%, rgba(120, 72, 23, 0.4), transparent 72%),
+                    url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='22'%20height='22'%20viewBox='0%200%2022%2022'%3E%3Cpath%20d='M11%205v12M5%2011h12'%20stroke='%23c47c30'%20stroke-opacity='0.14'%20stroke-width='1'%20fill='none'/%3E%3C/svg%3E");
+                background-size:
+                    auto,
+                    calc(var(--px) * 22) calc(var(--px) * 22);
+            }
+            .panel-id {
+                position: absolute;
+                top: calc(var(--px) * 16);
+                left: calc(var(--px) * 16);
+                z-index: 1;
+                text-transform: uppercase;
+            }
+            .ship-model {
+                font-size: calc(var(--px) * 16);
+                letter-spacing: calc(var(--px) * 0.6);
+                color: #d9791f;
+                line-height: 1.25;
+            }
+            .ship-name {
+                margin-top: calc(var(--px) * 4);
+                font-size: calc(var(--px) * 15);
+                letter-spacing: calc(var(--px) * 0.4);
+                color: #b9732b;
+                line-height: 1.25;
+            }
+            .wire-ship {
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                width: 84%;
+                height: auto;
+                transform: translate(-50%, -50%);
+                color: #d9791f;
+            }
+            /* The two drawings were exported with different stroke widths;
+               normalise them so both ships read with the same line weight. */
+            .wire-ship path,
+            .fleet-carrier path {
+                stroke-width: 1.8;
+            }
+            .modules {
+                position: absolute;
+                left: calc(var(--px) * 16);
+                bottom: calc(var(--px) * 13);
+                display: flex;
+                flex-direction: column;
+                gap: calc(var(--px) * 3);
+                font-size: calc(var(--px) * 13);
+                letter-spacing: calc(var(--px) * 0.7);
+                color: #d9791f;
+                text-transform: uppercase;
+                line-height: 1.2;
+            }
+            .vessel-footer {
+                background: #3b2811;
+                color: #f2efe9;
+            }
+            .vessel-price {
+                font-size: calc(var(--px) * 19);
+                letter-spacing: calc(var(--px) * 1);
+                color: #d9791f;
+            }
+
+            /* 右上：目的地蓝图 */
+            .location-panel .panel-body {
+                background-color: #22180d;
+                background-image:
+                    radial-gradient(ellipse at 50% 45%, rgba(120, 72, 23, 0.4), transparent 72%),
+                    url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='22'%20height='22'%20viewBox='0%200%2022%2022'%3E%3Cpath%20d='M11%205v12M5%2011h12'%20stroke='%23c47c30'%20stroke-opacity='0.14'%20stroke-width='1'%20fill='none'/%3E%3C/svg%3E");
+                background-size:
+                    auto,
+                    calc(var(--px) * 22) calc(var(--px) * 22);
+            }
+            .location-panel {
+                border-color: rgba(183, 119, 51, 0.35);
+            }
+            .loc-id {
+                position: absolute;
+                top: calc(var(--px) * 16);
+                left: calc(var(--px) * 16);
+                text-transform: uppercase;
+            }
+            .system {
+                font-size: calc(var(--px) * 16);
+                letter-spacing: calc(var(--px) * 0.6);
+                color: #d9791f;
+                line-height: 1.25;
+            }
+            .place {
+                margin-top: calc(var(--px) * 4);
+                font-size: calc(var(--px) * 15);
+                letter-spacing: calc(var(--px) * 0.4);
+                color: #b9732b;
+                line-height: 1.25;
+            }
+            .distance {
+                position: absolute;
+                left: calc(var(--px) * 16);
+                bottom: calc(var(--px) * 13);
+                text-transform: uppercase;
+            }
+            .distance-label {
+                font-size: calc(var(--px) * 14);
+                letter-spacing: calc(var(--px) * 0.6);
+                color: #d9791f;
+                line-height: 1.25;
+            }
+            .distance-value {
+                margin-top: calc(var(--px) * 4);
+                font-size: calc(var(--px) * 17);
+                letter-spacing: calc(var(--px) * 0.4);
+                color: #d9791f;
+                line-height: 1.25;
+            }
+            .fleet-carrier {
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                width: 84%;
+                height: auto;
+                transform: translate(-50%, -50%);
+                color: #d9791f;
+            }
+            .location-footer {
+                background: #3b2811;
+                color: #f2efe9;
+            }
+            .place-value {
+                font-size: calc(var(--px) * 19);
+                letter-spacing: calc(var(--px) * 1);
+                color: #d9791f;
+            }
+
+            /* 左下：船员占位 */
+            .crew-panel {
+                border-color: #33363a;
+            }
+            .crew-body {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: linear-gradient(180deg, #1d1e20, #151618);
+                color: #8e9196;
+            }
+            .crew-body svg {
+                width: calc(var(--px) * 82);
+                height: calc(var(--px) * 82);
+                fill: currentColor;
+                stroke: none;
+            }
+            .crew-footer {
+                background: #35373a;
+                color: #d5d5d5;
+            }
+
+            /* 右下：财务支持（可点击） */
+            .support-panel {
+                border-color: rgba(180, 115, 44, 0.4);
+                color: inherit;
+                text-decoration: none;
+            }
+            .support-body {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background-color: #22180d;
+                background-image: radial-gradient(
+                    ellipse at 50% 45%,
+                    rgba(120, 72, 23, 0.35),
+                    transparent 72%
+                );
+            }
+            .support-icon {
+                width: calc(var(--px) * 62);
+                height: calc(var(--px) * 62);
+                color: #d9791f;
+                transition: filter 120ms ease;
+            }
+            .support-footer {
+                background: #4a2e0e;
+                color: #f3ede2;
+                transition: background 120ms ease;
+            }
+            .support-panel:hover .support-footer,
+            .support-panel:focus-visible .support-footer {
+                background: #5a3912;
+            }
+            .support-panel:hover .support-icon,
+            .support-panel:focus-visible .support-icon {
+                filter: brightness(1.18);
+            }
+
+            /* 右列：费用与余额 */
+            .costs-title {
+                margin: 0;
+                font-size: calc(var(--px) * 26);
+                line-height: 1.2;
+                font-weight: 400;
+                letter-spacing: calc(var(--px) * 1.2);
+                text-transform: uppercase;
+                color: #f4f2ed;
+            }
+            .costs-rule {
+                height: calc(var(--px) * 2);
+                margin-top: calc(var(--px) * 14);
+                background: #4b4f55;
+            }
+            .cost-row {
+                display: flex;
+                justify-content: space-between;
+                align-items: baseline;
+                gap: calc(var(--px) * 16);
+                margin-top: calc(var(--px) * 18);
+                text-transform: uppercase;
+                letter-spacing: calc(var(--px) * 0.7);
+            }
+            .cost-label {
+                font-size: calc(var(--px) * 16);
+                color: #969696;
+            }
+            .cost-value {
+                font-size: calc(var(--px) * 18);
+                letter-spacing: calc(var(--px) * 0.4);
+                color: #d9791f;
+                white-space: nowrap;
+            }
+            .totals {
+                margin-top: auto;
+            }
+            .totals-rule {
+                height: calc(var(--px) * 1);
+                background: #5a5e63;
+            }
+            .total-row {
+                display: flex;
+                justify-content: space-between;
+                align-items: baseline;
+                gap: calc(var(--px) * 16);
+                text-transform: uppercase;
+                letter-spacing: calc(var(--px) * 1);
+            }
+            .total-row.pay {
+                padding: calc(var(--px) * 20) 0 calc(var(--px) * 18);
+                border-bottom: calc(var(--px) * 1) solid #5a5e63;
+            }
+            .total-row.pay .label {
+                font-size: calc(var(--px) * 27);
+                color: #f4f2ed;
+            }
+            .total-row.pay .value {
+                font-size: calc(var(--px) * 27);
+                letter-spacing: calc(var(--px) * 0.6);
+                color: #d9791f;
+                white-space: nowrap;
+            }
+            .total-row.remaining {
+                padding-top: calc(var(--px) * 17);
+            }
+            .total-row.remaining .label {
+                font-size: calc(var(--px) * 19);
+                color: #f4f2ed;
+            }
+            .total-row.remaining .value {
+                font-size: calc(var(--px) * 19);
+                letter-spacing: calc(var(--px) * 0.6);
+                color: #d9791f;
+                white-space: nowrap;
+            }
+            .redirect {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                width: 100%;
+                height: calc(var(--px) * 58);
+                margin-top: calc(var(--px) * 30);
+                background: #3b2811;
+                border: calc(var(--px) * 1) solid #4a3316;
+                color: #d9791f;
+                font-size: calc(var(--px) * 20);
+                letter-spacing: calc(var(--px) * 2);
+                text-transform: uppercase;
+                text-decoration: none;
+                transition:
+                    background 120ms ease,
+                    color 120ms ease;
+            }
+            .redirect:hover,
+            .redirect:focus-visible {
+                background: #4a3218;
+                color: #f08a2a;
+            }
+
+            /* ---------- 竖屏经典 404 ---------- */
+            .classic {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                padding: 3rem 0 2rem;
+                text-align: center;
+            }
+            .classic-inner {
+                max-width: 32rem;
+            }
+            .classic-code {
+                margin: 0;
+                font-family: var(--font-modern);
+                font-size: clamp(88px, 24vw, 180px);
+                line-height: 1;
+                font-weight: 700;
+                letter-spacing: 0.06em;
+                color: var(--color-brand);
+            }
+            .classic-title {
+                margin: 16px 0 0;
+                font-size: clamp(22px, 6vw, 30px);
+                font-weight: 600;
+                letter-spacing: 0.05em;
+                color: var(--color-ink);
+            }
+            .classic-text {
+                margin: 14px 0 0;
+                font-size: clamp(14px, 4vw, 16px);
+                line-height: 1.8;
+                color: var(--color-dim);
+            }
+            .classic-home {
+                display: inline-block;
+                margin-top: 28px;
+                padding: 10px 28px;
+                background: var(--color-ink);
+                color: var(--color-paper);
+                font-size: 15px;
+                letter-spacing: 0.08em;
+                text-decoration: none;
+            }
+
+            /* Must come after both base display rules above, otherwise
+               `.classic { display: flex }` overrides the landscape hide and
+               the big 404 shows below the game UI. The site header, main and
+               footer belong to the classic view, so the fixed game overlay
+               hides them in landscape. */
+            @media (orientation: landscape) {
+                html,
+                body {
+                    overflow: hidden;
+                }
+                body > header,
+                body > footer {
+                    display: none;
+                }
+                .game {
+                    display: block;
+                }
+                .classic {
+                    display: none;
+                }
+            }
+        </style>
+</Base>
