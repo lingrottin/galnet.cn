@@ -23,7 +23,7 @@ const [recent, updatedAt, total] = await Promise.all([
 const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
 ---
 
-<!--
+{/*
     The home page's description is the site's default one, expanded: it is the
     string a search engine shows for the site as a whole, so it carries what a
     visitor cannot see from the title — the coverage, the two languages, and
@@ -32,7 +32,7 @@ const excerpt = (s: string): string => s.replace(/\s*\n\s*/g, " ").trim();
     The count is read from the database rather than written down. It was
     hardcoded to 3,416 and went stale the moment the archive was backfilled to
     3,490, which is exactly the kind of number nobody notices is wrong.
--->
+*/}
 <Layout
     title="GalNet 中文档案"
     description={`Elite Dangerous 的 GalNet 宇宙新闻中文档案：从 3301 年第一期到最新一期，共 ${total} 篇文章，中英双语对照，支持全文搜索与按年月浏览。译自 Frontier 官方原文，由语言模型逐篇翻译，术语统一。`}

@@ -35,8 +35,8 @@ const description = frontmatter.description ?? Astro.props.description;
 ---
 
 <Base title={title} description={description}>
-    <!-- `text-body`, not `text-ink`: this is long-form reading, and the two
-         tokens differ in dark mode for exactly that reason. -->
+    {/* `text-body`, not `text-ink`: this is long-form reading, and the two
+         tokens differ in dark mode for exactly that reason. */}
     <article class="prose text-body">
         <slot />
     </article>

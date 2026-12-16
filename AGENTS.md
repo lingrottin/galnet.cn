@@ -140,6 +140,8 @@ stored generated `search_en` tsvector with prefix `to_tsquery`.
   trade-offs. Do not add comments that merely restate the code.
 - Treat upstream article text and images as untrusted external content. Preserve escaping in
   rendered HTML and annotation attributes; offsets into raw text must be calculated before escaping.
+- Astro HTML comments (`<!-- -->`) are emitted to the browser. Use Astro/JSX comments
+  (`{/* ... */}`) for template notes that should stay in the source only.
 - Keep `README.md` and `README.zh.md` synchronized when changing documentation shared by both
   languages.
 
