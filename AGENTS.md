@@ -82,6 +82,7 @@ which query to run.
 | `pnpm import`                     | Export the local D1 snapshot to JSONL (one-off)       |
 | `pnpm import:apply`               | Load the JSONL into CloudBase PostgreSQL              |
 | `pnpm images`                     | Upload banners to PG storage                          |
+| `pnpm images --verify`            | Check the banners' cache headers                      |
 | `pnpm seed`                       | Copy the cloud database into the local SQLite         |
 | `pnpm sitemap`                    | Regenerate and upload the sitemap's data file         |
 | `pnpm sitemap:local`              | Write the sitemap's data file from the local copy     |
@@ -103,7 +104,8 @@ coverage threshold.
 - `scripts/test-gates.ts` checks the script/numbers/designations translation gates.
 - `scripts/test-segment.ts` checks query segmentation and tsquery/LIKE generation.
 - `scripts/test-sqlite-dialect.ts` checks the SQLite dialect translation.
-- None of the three needs CloudBase credentials or network access.
+- `scripts/test-cache-headers.ts` checks the cache headers sent on storage uploads.
+- None of the four needs CloudBase credentials or network access.
 
 Queue/search integration checks require the CloudBase environment. Use a throwaway row id and delete
 it afterwards; never publish a test article under a real slug.
@@ -159,6 +161,18 @@ days, so a daily pass costs one window instead of eight.
 - Image keys are SHA-256 hashes of image bytes and are immutable. Banners are uploaded only after a
   translation succeeds. Keys live in bucket `galnet-images`; `/img/<key>` validates the 64-hex key
   and redirects (308, immutable cache) to the bucket's public URL.
+- **Every storage upload must send a `Cache-Control` header.** CloudBase stores objects as
+  `no-cache` unless the upload says otherwise, and the metadata cannot be changed afterwards — the
+  storage gateway serves the metadata it cached from the object store, so a database `UPDATE` on
+  `storage.objects` does not reach the edge. A `no-cache` object is re-downloaded in full on every
+  view: a conditional request comes back 200 with the whole body, not 304. Use
+  `storageUploadHeaders()` in `src/lib/config.ts`; it is the single place the header is built, so a
+  new upload path cannot forget it. `scripts/test-cache-headers.ts` checks it.
+- Banners get `public, max-age=31536000, immutable` — the key is the SHA-256 of the bytes, so the
+  content behind a name can never change. The sitemap's data file gets `public, max-age=300`,
+  because it is rewritten on every publish.
+- Objects uploaded before this header existed are stored as `no-cache` and have to be re-uploaded;
+  `pnpm images --verify` reports how many still carry the wrong header.
 - Published article pages use long-lived shared caching and assume published content does not
   change. A revision requires corresponding cache invalidation; do not silently republish different
   content under the same URL.

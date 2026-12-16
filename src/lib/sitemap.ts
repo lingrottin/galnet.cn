@@ -18,7 +18,7 @@
  * links and the RSS feed derive from the request rather than from a setting.
  */
 import { sql } from "./store.ts";
-import { cloudbaseConfig } from "./config.ts";
+import { cloudbaseConfig, storageUploadHeaders } from "./config.ts";
 
 /** The storage bucket the file is written to and read from. */
 export const SITEMAP_BUCKET = "galnet-sitemap";
@@ -82,6 +82,11 @@ export async function buildSitemapEntries(): Promise<string> {
  * The bucket comes from the migration in `cloudbase/migrations`, the same way
  * `galnet-images` does — the storage API has no bucket-creation call, so the
  * bucket is a schema change rather than an API call.
+ *
+ * Unlike the banners, this file is *not* immutable: it is rewritten every time
+ * the pipeline publishes. The cache lifetime is therefore short, and matched
+ * to the route's own five-minute TTL — the route would not serve a newer file
+ * than that anyway, so a longer lifetime on the object would buy nothing.
  */
 export async function publishSitemap(entries: string): Promise<void> {
   const { gatewayBase, apiKey } = cloudbaseConfig();
@@ -90,7 +95,9 @@ export async function publishSitemap(entries: string): Promise<void> {
     method: "PUT",
     headers: {
       Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "text/plain; charset=utf-8",
+      // Storage defaults objects to `no-cache`, which forces a revalidation on
+      // every read. The route reads this file once per five minutes at most.
+      ...storageUploadHeaders("text/plain; charset=utf-8", "public, max-age=300"),
     },
     body: entries,
   });

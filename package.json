@@ -16,7 +16,7 @@
     "sitemap:local": "node scripts/generate-sitemap.ts --local",
     "verify:queries": "node --env-file=.env.cloudbase scripts/verify-queries.ts",
     "build:cloudbase": "pnpm build && node scripts/build-cloudbase.ts",
-    "test": "node scripts/test-gates.ts && node scripts/test-segment.ts && node scripts/test-sqlite-dialect.ts",
+    "test": "node scripts/test-gates.ts && node scripts/test-segment.ts && node scripts/test-sqlite-dialect.ts && node scripts/test-cache-headers.ts",
     "dev:clean": "astro dev"
   },
   "dependencies": {

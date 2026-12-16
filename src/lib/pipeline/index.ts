@@ -15,7 +15,7 @@
  * than the newest stored article and articles in between would be skipped
  * silently — so that gap is detected and reported rather than papered over.
  */
-import { cloudbaseConfig, defaultTranslateModel } from "../config.ts";
+import { cloudbaseConfig, defaultTranslateModel, storageUploadHeaders } from "../config.ts";
 import { fetchArticle } from "./crawl.ts";
 import {
   claimNext,
@@ -93,7 +93,11 @@ async function uploadImage(key: string, bytes: Uint8Array): Promise<void> {
     method: "PUT",
     headers: {
       Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "image/webp",
+      // Without this the object is stored as `no-cache`, and every reader
+      // re-downloads the whole banner instead of revalidating it. The key is
+      // the SHA-256 of the bytes, so the content behind this name can never
+      // change and the header is safe to keep for a year.
+      ...storageUploadHeaders("image/webp"),
     },
     body: Buffer.from(bytes),
   });
