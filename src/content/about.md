@@ -36,7 +36,7 @@ GalNet 中文档案存在的目的。
 
 ## 版权与授权
 
-**英文原文版权归 Frontier Developments plc 所有。** 本站对其转载仅用于存档与非商业性阅读。
+**英文原文版权归 Frontier Developments plc. 所有。** 本站对其转载仅用于存档与非商业性阅读。
 
 **中文译文版权归 GalNet.cn 所有**，以
 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) 授权。

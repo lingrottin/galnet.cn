@@ -3,15 +3,20 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "node --env-file-if-exists=.env.cloudbase --env-file-if-exists=.env node_modules/astro/bin/astro.mjs dev",
+    "dev": "GALNET_DB=sqlite node node_modules/astro/bin/astro.mjs dev",
+    "dev:cloudbase": "GALNET_DB=cloudbase node --env-file-if-exists=.env.cloudbase --env-file-if-exists=.env node_modules/astro/bin/astro.mjs dev",
     "build": "astro build",
-    "preview": "node --env-file-if-exists=.env.cloudbase --env-file-if-exists=.env node_modules/astro/bin/astro.mjs preview",
+    "preview": "GALNET_DB=sqlite node node_modules/astro/bin/astro.mjs preview",
     "typecheck": "astro check",
     "import": "node scripts/import-pg.ts",
     "import:apply": "node --env-file=.env.cloudbase scripts/apply-pg-import.ts",
     "images": "node --env-file=.env.cloudbase scripts/images-cloudbase.ts",
+    "seed": "node --env-file=.env.cloudbase scripts/seed-local.ts",
+    "sitemap": "node --env-file=.env.cloudbase scripts/generate-sitemap.ts",
+    "sitemap:local": "node scripts/generate-sitemap.ts --local",
+    "verify:queries": "node --env-file=.env.cloudbase scripts/verify-queries.ts",
     "build:cloudbase": "pnpm build && node scripts/build-cloudbase.ts",
-    "test": "node scripts/test-gates.ts && node scripts/test-segment.ts",
+    "test": "node scripts/test-gates.ts && node scripts/test-segment.ts && node scripts/test-sqlite-dialect.ts",
     "dev:clean": "astro dev"
   },
   "dependencies": {

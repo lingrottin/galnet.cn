@@ -3,8 +3,14 @@
  *
  * Kept separate from search.ts so the query shapes are visible in one place:
  * these are the only statements the public site runs, and each maps to a page.
+ *
+ * Every read here goes through the cache in `store.ts`. That is not a
+ * performance nicety: the PostgreSQL instance bills by active window, so a
+ * read that is served from the cache is a window that never becomes billable.
+ * The archive's shape — the month index, the recent list, the counters — is
+ * stable between publications, so a short-lived cache loses nothing.
  */
-import { sql, sqlOne } from "./pg.ts";
+import { cachedSql, cachedSqlOne, sql } from "./store.ts";
 import type { SearchHit } from "./search.ts";
 
 export interface ArticleSummary {
@@ -47,7 +53,8 @@ const SUMMARY_COLUMNS = `id, published, title_zh AS "titleZh", title_en AS "titl
 const PUBLIC = `status = 'published'`;
 
 export async function listRecent(limit = 20): Promise<ArticleSummary[]> {
-  return sql<ArticleSummary>(
+  return cachedSql<ArticleSummary>(
+    `recent:${limit}`,
     `SELECT ${SUMMARY_COLUMNS} FROM articles
      WHERE ${PUBLIC}
      ORDER BY published DESC, id
@@ -67,7 +74,8 @@ export async function listByMonth(
   const mm = month.padStart(2, "0");
   const from = `${year}-${mm}-01`;
   const to = `${year}-${mm}-32`;
-  return sql<ArticleSummary>(
+  return cachedSql<ArticleSummary>(
+    `month:${year}:${mm}:${limit}`,
     `SELECT ${SUMMARY_COLUMNS} FROM articles
      WHERE ${PUBLIC} AND published >= $1 AND published < $2
      ORDER BY published ASC, id
@@ -77,7 +85,8 @@ export async function listByMonth(
 }
 
 export async function getArticle(id: string): Promise<Article | null> {
-  return sqlOne<Article>(
+  return cachedSqlOne<Article>(
+    `article:${id}`,
     `SELECT ${SUMMARY_COLUMNS}, url, content_zh AS "contentZh", content_en AS "contentEn",
             content_en_chars AS "contentEnChars", model, translated_at AS "translatedAt"
      FROM articles
@@ -92,12 +101,33 @@ export interface MonthCount {
   count: number;
 }
 
+/**
+ * The glossary entries that get annotated onto an article body.
+ *
+ * The same for every article, so it is cached: it changes only when a term is
+ * added or re-rendered, which is rare, and every article page used to re-read
+ * all of it from the database.
+ */
+export interface GlossaryEntry {
+  zh: string;
+  en: string;
+  category: string;
+}
+
+export async function loadGlossary(): Promise<GlossaryEntry[]> {
+  return cachedSql<GlossaryEntry>(
+    "glossary-annotate",
+    `SELECT zh, en, category FROM glossary WHERE annotate = 1 ORDER BY zh`,
+  );
+}
+
 /** Every year/month with at least one published article, for the archive nav. */
 export async function listMonths(): Promise<MonthCount[]> {
-  return sql<MonthCount>(
+  return cachedSql<MonthCount>(
+    "months",
     `SELECT substr(published, 1, 4) AS "year",
             substr(published, 6, 2) AS "month",
-            COUNT(*)::int AS "count"
+            COUNT(*) AS "count"
      FROM articles
      WHERE ${PUBLIC}
      GROUP BY substr(published, 1, 4), substr(published, 6, 2)
@@ -115,23 +145,35 @@ export interface Neighbours {
  *
  * Walked by date rather than by array position so the prev/next links stay
  * correct when a backfill inserts an older article later.
+ *
+ * Both neighbours are fetched in one statement. They used to be two parallel
+ * reads; the article page loads its neighbours and its glossary together, so
+ * the two neighbours became the second and third concurrent statements of one
+ * page view. They are cheap to combine — each is a one-row lookup against the
+ * same index — and one statement is one less round trip.
  */
 export async function getNeighbours(a: ArticleSummary): Promise<Neighbours> {
-  const [prev, next] = await Promise.all([
-    sqlOne<ArticleSummary>(
-      `SELECT ${SUMMARY_COLUMNS} FROM articles
-       WHERE ${PUBLIC} AND (published < $1 OR (published = $1 AND id < $2))
-       ORDER BY published DESC, id DESC LIMIT 1`,
-      [a.published, a.id],
-    ),
-    sqlOne<ArticleSummary>(
-      `SELECT ${SUMMARY_COLUMNS} FROM articles
-       WHERE ${PUBLIC} AND (published > $1 OR (published = $1 AND id > $2))
-       ORDER BY published ASC, id ASC LIMIT 1`,
-      [a.published, a.id],
-    ),
-  ]);
-  return { prev, next };
+  const rows = await sql<ArticleSummary>(
+    `SELECT * FROM (
+       SELECT * FROM (SELECT ${SUMMARY_COLUMNS} FROM articles
+         WHERE ${PUBLIC} AND (published < $1 OR (published = $1 AND id < $2))
+         ORDER BY published DESC, id DESC LIMIT 1)
+       UNION ALL
+       SELECT * FROM (SELECT ${SUMMARY_COLUMNS} FROM articles
+         WHERE ${PUBLIC} AND (published > $1 OR (published = $1 AND id > $2))
+         ORDER BY published ASC, id ASC LIMIT 1)
+     ) AS neighbours
+     ORDER BY published`,
+    [a.published, a.id],
+  );
+
+  // The earlier row is `prev` and the later one is `next`; the ordering above
+  // puts them in that order regardless of which one exists.
+  const prev = rows.find(
+    (r) => r.published < a.published || (r.published === a.published && r.id < a.id),
+  );
+  const next = rows.find((r) => r !== prev);
+  return { prev: prev ?? null, next: next ?? null };
 }
 
 /** Re-export so pages import one module. */
@@ -145,15 +187,87 @@ export type { SearchHit };
  * arrived instead. Null on an empty table so the caller omits the line.
  */
 export async function lastUpdated(): Promise<string | null> {
-  const row = await sqlOne<{ at: string | null }>(
+  const row = await cachedSqlOne<{ at: string | null }>(
+    "last-updated",
     `SELECT max(updated_at) AS "at" FROM articles WHERE ${PUBLIC}`,
   );
   return row?.at ?? null;
 }
 
 export async function countPublished(): Promise<number> {
-  const row = await sqlOne<{ n: number }>(
-    `SELECT count(*)::int AS "n" FROM articles WHERE ${PUBLIC}`,
+  const row = await cachedSqlOne<{ n: number }>(
+    "count-published",
+    `SELECT count(*) AS "n" FROM articles WHERE ${PUBLIC}`,
   );
-  return row?.n ?? 0;
+  // PostgreSQL returns a bigint as a string and SQLite returns a number, so
+  // the value is normalised here rather than at each call site.
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * The home page's three reads, in one statement.
+ *
+ * The home page shows the ten most recent articles, the archive's total and
+ * when it last changed. Those are three separate reads today. They are also
+ * three separate reads of the same table, and the page shows them together, so
+ * they belong in one statement.
+ *
+ * This does not change the bill — the three would have shared one window
+ * anyway — but it does mean the page renders from one round trip instead of
+ * three, and one consistent snapshot instead of three that could disagree if a
+ * publish landed between them.
+ */
+export interface HomeData {
+  recent: ArticleSummary[];
+  updatedAt: string | null;
+  total: number;
+}
+
+export async function homeData(limit = 10): Promise<HomeData> {
+  const rows = await cachedSql<{ recent: string; updatedAt: string | null; total: number }>(
+    `home:${limit}`,
+    `WITH recent AS (
+       SELECT ${SUMMARY_COLUMNS} FROM articles
+       WHERE ${PUBLIC}
+       ORDER BY published DESC, id
+       LIMIT $1
+     ), stats AS (
+       SELECT max(updated_at) AS "updatedAt", count(*) AS "total"
+       FROM articles WHERE ${PUBLIC}
+     )
+     SELECT (SELECT json_agg(json_build_object(
+               'id', id, 'published', published, 'titleZh', "titleZh", 'titleEn', "titleEn",
+               'imageKey', "imageKey", 'lead', "lead"))
+             FROM recent) AS recent,
+            (SELECT "updatedAt" FROM stats) AS "updatedAt",
+            (SELECT "total" FROM stats) AS "total"`,
+    [limit],
+  );
+
+  const row = rows[0];
+  const recent = parseJsonArray<ArticleSummary>(row?.recent);
+  return {
+    recent,
+    updatedAt: row?.updatedAt ?? null,
+    total: Number(row?.total ?? 0),
+  };
+}
+
+/**
+ * Read a JSON array out of a text column.
+ *
+ * PostgreSQL's `json_agg` and SQLite's `json_group_array` differ in one
+ * place: SQLite returns the array as a string, PostgreSQL returns it already
+ * parsed. Both are handled here so the caller gets the same shape from either
+ * backend.
+ */
+function parseJsonArray<T>(value: unknown): T[] {
+  if (Array.isArray(value)) return value as T[];
+  if (typeof value !== "string" || !value) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
 }

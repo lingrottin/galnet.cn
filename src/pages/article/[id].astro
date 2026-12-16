@@ -1,7 +1,6 @@
 ---
-import { sql } from "../../lib/pg.ts";
 import Layout from "../../layouts/Base.astro";
-import { getArticle, getNeighbours } from "../../lib/articles.ts";
+import { getArticle, getNeighbours, loadGlossary } from "../../lib/articles.ts";
 import { buildIndex, findTerms, distinctTerms } from "../../lib/glossary.ts";
 import { annotate } from "../../lib/annotate.ts";
 import { Info } from "@lucide/astro";
@@ -14,19 +13,22 @@ if (!article) {
     return Astro.redirect("/404");
 }
 
-// Two reads, run together: the neighbours lookup is three queries deep and the
+// Two reads, run together: the neighbours lookup is a query of its own and the
 // glossary is independent of the article.
+//
+// The glossary is the same for every article, so it is cached: it changes
+// only when a term is added or re-rendered, and every page view was
+// re-reading all 200-odd entries from the database to annotate one body.
+// That read was the reason an article page kept the database active.
 const [{ prev, next }, glossaryRows] = await Promise.all([
     getNeighbours(article),
-    sql<{ zh: string; en: string; category: string }>(
-        `SELECT zh, en, category FROM glossary WHERE annotate = 1 ORDER BY zh`,
-    ),
+    loadGlossary(),
 ]);
 
 // The glossary is small and fully indexed; it is cheaper to load it and match
-// in memory than to ask SQLite to scan the article for each term. 214 entries
-// against a 400-character body is one pass, and it keeps the longest-match
-// logic in one place instead of spread across a query.
+// in memory than to ask the database to scan the article for each term. 214
+// entries against a 400-character body is one pass, and it keeps the
+// longest-match logic in one place instead of spread across a query.
 const index = buildIndex(
     glossaryRows.map((r) => {
         const forms = JSON.parse(r.en) as string[];

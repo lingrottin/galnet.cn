@@ -15,7 +15,7 @@
  * A row left in `translating` is an invocation that died mid-article.
  * `reclaimStale` returns those to `pending` after an hour.
  */
-import { sql } from "../pg.ts";
+import { sql } from "../store.ts";
 
 export type ArticleStatus = "pending" | "translating" | "draft" | "published" | "rejected";
 

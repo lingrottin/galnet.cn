@@ -1,11 +1,23 @@
 /**
  * Search over the article archive.
  *
- * Chinese queries use pg_bigm GIN indexes over ILIKE substring matches; English
- * queries use the generated `search_en` tsvector. Snippets are always generated
- * from the stored original text, never from an index.
+ * Two backends, two index strategies, one result shape.
+ *
+ * **PostgreSQL** (production): Chinese queries use pg_bigm GIN indexes over
+ * `ILIKE` substring predicates, so every term must appear in the title or the
+ * body. English queries use the generated `search_en` tsvector with prefix
+ * `to_tsquery`.
+ *
+ * **SQLite** (development): there is no pg_bigm and no tsvector, so the
+ * D1-era FTS5 indexes are used instead — a bigram index for Chinese and a
+ * plain FTS5 index for English. The bigram encoding is restored from this
+ * project's history; see `scripts/seed-local.ts`.
+ *
+ * Snippets are always generated from the stored original text, never from an
+ * index: the bigram form is unreadable, so FTS5's own `snippet()` would emit
+ * 「【塔族】族打 打算 算攻」.
  */
-import { sql } from "./pg.ts";
+import { dialect, sql } from "./store.ts";
 import { englishTsQuery, isLatinQuery, latinTerms, likePattern, searchTerms } from "./segment.ts";
 
 export interface SearchHit {
@@ -117,6 +129,10 @@ async function searchChinese(trimmed: string): Promise<SearchHit[]> {
   const terms = searchTerms(trimmed);
   if (!terms.length) return [];
 
+  if (dialect() === "sqlite") {
+    return searchChineseFts(trimmed, terms);
+  }
+
   const params = terms.map(likePattern);
   const perTerm = terms
     .map((_, i) => `(title_zh ILIKE $${i + 1} OR content_zh ILIKE $${i + 1})`)
@@ -137,12 +153,119 @@ async function searchChinese(trimmed: string): Promise<SearchHit[]> {
 }
 
 /**
+ * Chinese search against the local bigram index.
+ *
+ * The query's terms are encoded into bigram phrases, so each term's
+ * characters must appear adjacent — the same precision the PostgreSQL
+ * substring search has, because a substring is also contiguous.
+ *
+ * A single Han character cannot be matched by a bigram index, so such a query
+ * falls back to a LIKE scan. The table is a few thousand rows and the scan
+ * takes single-digit milliseconds, which is the right trade against silently
+ * returning nothing.
+ */
+async function searchChineseFts(trimmed: string, terms: string[]): Promise<SearchHit[]> {
+  const single = terms.some((t) => t.length === 1 && /[㐀-䶿一-鿿]/.test(t));
+
+  if (single) {
+    const pattern = `%${trimmed.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const rows = await sql<Row>(
+      `SELECT id, published, title_zh, title_en, content_zh,
+              CASE WHEN title_zh LIKE $1 ESCAPE '\\' THEN 0 ELSE 1 END AS score
+       FROM articles
+       WHERE status = 'published'
+         AND (content_zh LIKE $1 ESCAPE '\\' OR title_zh LIKE $1 ESCAPE '\\')
+       ORDER BY score, published DESC, id
+       LIMIT $2`,
+      [pattern, MAX_HITS],
+    );
+    return rows.map((r) => ({ ...toHit(r), snippet: makeSnippet(r.content_zh, terms) }));
+  }
+
+  const expr = encodeFtsQuery(terms);
+  if (!expr) return [];
+
+  const rows = await sql<Row>(
+    `SELECT a.id, a.published, a.title_zh, a.title_en, a.content_zh,
+            bm25(articles_fts, 0, 5.0, 1.0) AS score
+     FROM articles_fts f
+     JOIN articles a ON a.id = f.id
+     WHERE articles_fts MATCH $1 AND a.status = 'published'
+     ORDER BY score
+     LIMIT $2`,
+    [expr, MAX_HITS],
+  );
+  return rows.map((r) => ({ ...toHit(r), snippet: makeSnippet(r.content_zh, terms) }));
+}
+
+/**
+ * Encode query terms as FTS5 phrases.
+ *
+ * Each term becomes a quoted phrase of its bigrams, so the characters must
+ * appear adjacent. Terms are ANDed.
+ */
+function encodeFtsQuery(terms: string[]): string | null {
+  const phrases: string[] = [];
+  for (const term of terms) {
+    const encoded = encodeBigram(term);
+    if (!encoded) continue;
+    phrases.push(`"${encoded.replace(/"/g, '""')}"`);
+  }
+  return phrases.length ? phrases.join(" AND ") : null;
+}
+
+/**
+ * Encode text into bigram tokens.
+ *
+ * Adjacent Han pairs, and whole Latin runs lowercased. Punctuation is kept as
+ * its own token so a phrase cannot match across it.
+ */
+export function encodeBigram(text: string): string {
+  const out: string[] = [];
+  for (const m of text.matchAll(/[㐀-䶿一-鿿]+|[A-Za-z0-9][A-Za-z0-9'’._-]*|[^\s]/g)) {
+    const run = m[0];
+    if (/[㐀-䶿一-鿿]/.test(run)) {
+      if (run.length === 1) out.push(run);
+      else for (let i = 0; i < run.length - 1; i++) out.push(run.slice(i, i + 2));
+      continue;
+    }
+    out.push(run.toLowerCase());
+  }
+  return out.join(" ");
+}
+
+/**
  * English search over the generated tsvector, with prefix matching.
  *
  * Rows still come from `articles`; the snippet is highlighted on the English
  * body because the Chinese rendering may not contain the query at all.
  */
 async function searchEnglish(query: string): Promise<SearchHit[]> {
+  const terms = latinTerms(query);
+
+  if (dialect() === "sqlite") {
+    const expr = terms.map((w) => `"${w.replace(/"/g, '""')}"*`).join(" AND ");
+    if (!expr) return [];
+    const rows = await sql<EnglishRow>(
+      `SELECT a.id, a.published, a.title_zh, a.title_en, a.content_en,
+              bm25(en_fts, 0, 5.0, 1.0) AS score
+       FROM en_fts f
+       JOIN articles a ON a.id = f.id
+       WHERE en_fts MATCH $1 AND a.status = 'published'
+       ORDER BY score
+       LIMIT $2`,
+      [expr, MAX_HITS],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      published: r.published,
+      titleZh: r.title_zh,
+      titleEn: r.title_en,
+      score: r.score,
+      snippet: makeSnippet(r.content_en ?? "", terms),
+    }));
+  }
+
   const expr = englishTsQuery(query);
   if (!expr) return [];
 
@@ -156,7 +279,6 @@ async function searchEnglish(query: string): Promise<SearchHit[]> {
     [expr, MAX_HITS],
   );
 
-  const terms = latinTerms(query);
   return rows.map((r) => ({
     id: r.id,
     published: r.published,

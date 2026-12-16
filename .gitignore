@@ -10,6 +10,11 @@ cloudbase-dist/
 import.sql
 cloudbase-import/
 
+# The local development database and the generated sitemap.
+# Both are copies of cloud state; `pnpm seed` and `pnpm sitemap:local` rebuild them.
+data/
+sitemap-articles.txt
+
 # Secrets.
 .dev.vars
 .env

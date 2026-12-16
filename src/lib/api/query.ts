@@ -5,7 +5,8 @@
  * on the site must not be public here.
  */
 import { json } from "./http.ts";
-import { sql, sqlOne } from "../pg.ts";
+import { sql, sqlOne } from "../store.ts";
+import type { Param } from "../store.ts";
 import { englishTsQuery, isLatinQuery, likePattern, searchTerms } from "../segment.ts";
 
 /**
@@ -115,7 +116,7 @@ export async function listArticles(params: URLSearchParams, origin: string): Pro
   }
 
   const where: string[] = [`status = 'published'`];
-  const binds: (string | number)[] = [];
+  const binds: Param[] = [];
 
   const year = params.get("year");
   const month = params.get("month");
@@ -145,8 +146,10 @@ export async function listArticles(params: URLSearchParams, origin: string): Pro
     // matches a reader does. The ids come first, then rows are re-read.
     const ids = await searchIds(q, limit * 4);
     if (ids.length === 0) return json({ data: [], pagination: { next: null } });
+    // `ANY` takes an array parameter: PostgreSQL matches the id against the
+    // list, and the SQLite backend rewrites it to `json_each`.
     where.push(`id = ANY($${binds.length + 1})`);
-    binds.push(ids as unknown as string);
+    binds.push(ids);
   }
 
   const sqlText = `SELECT ${COLUMNS} FROM articles WHERE ${where.join(" AND ")}

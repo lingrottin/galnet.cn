@@ -22,7 +22,7 @@
 import { findProtectedSpans } from "./protect.ts";
 import { failureHint, runGates, type GateOutcome } from "./gates.ts";
 import { cloudbaseAiBase } from "../config.ts";
-import { sql } from "../pg.ts";
+import { sql } from "../store.ts";
 
 /**
  * CloudBase AI's managed `cloudbase` group speaks the OpenAI chat-completions

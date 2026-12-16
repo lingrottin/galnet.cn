@@ -1,17 +1,17 @@
 ---
-import { countPublished, listRecent, lastUpdated } from "../lib/articles.ts";
+import { homeData } from "../lib/articles.ts";
 import Layout from "../layouts/Base.astro";
 import { formatGalnetCompact, toGalnet } from "../lib/galnet-time.ts";
 
-// D1 is only readable at request time, so this page opts out of prerendering.
-// `output: 'static'` in astro.config.mjs means "prerender unless told not to".
+// The database is only readable at request time, so this page opts out of
+// prerendering. `output: 'static'` in astro.config.mjs means "prerender unless
+// told not to".
 export const prerender = false;
 
-const [recent, updatedAt, total] = await Promise.all([
-    listRecent(10),
-    lastUpdated(),
-    countPublished(),
-]);
+// The recent list, the archive total and the last-changed date all come from
+// one statement. They used to be three parallel reads of the same table, and
+// three reads can disagree if a publish lands between them.
+const { recent, updatedAt, total } = await homeData(10);
 
 /**
  * Flatten a body onto one line for the preview.

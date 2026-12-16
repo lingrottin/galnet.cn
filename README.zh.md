@@ -8,6 +8,19 @@ GalNet（《精英：危险》游戏内的银河新闻）的完整存档与中�
 
 <https://galnet.enita.cn>
 
+## 本地开发
+
+开发时站点读取本地 SQLite 文件，因此开发循环不会触碰云端数据库。`node:sqlite` 是 Node 26 内置的，无需安装任何东西。
+
+```sh
+pnpm install --frozen-lockfile
+cp .env.example .env.cloudbase   # 凭据，供需要访问云端的脚本使用
+pnpm seed                        # 把云端数据库复制到 data/galnet.sqlite
+pnpm dev                         # http://localhost:4321
+```
+
+`pnpm seed` 需要 `.env.cloudbase` 里的凭据；`pnpm dev` 不需要。如果你用的是存档导出而不是线上环境，先用 `pnpm import:apply` 填充云端数据库。
+
 ## 自行部署
 
 站点运行在腾讯云 CloudBase 上：HTTP 云函数提供 Astro 站点，Event 云函数按定时器运行更新流水线，PostgreSQL 保存文章和术语表，CloudBase PG 云存储保存横幅图片。翻译使用 CloudBase AI 的内置 `cloudbase` 模型分组（hy4-flash），按环境套餐额度计费，不需要额外的模型 API Key。
@@ -32,7 +45,9 @@ node --env-file=.env.cloudbase scripts/images-cloudbase.ts
 pnpm build:cloudbase          # cloudbase-dist/galnet-web + galnet-pipeline
 ```
 
-将两个目录分别部署为云函数，把 `CLOUDBASE_ENV_ID` 和 `CLOUDBASE_API_KEY` 设为函数环境变量，把网关路由 `/` 和 `/api` 绑定到 `galnet-web`，并给 `galnet-pipeline` 添加定时触发器。完整步骤见 [AGENTS.md](./AGENTS.md) 和 [docs/auto-update-pipeline.zh.md](./docs/auto-update-pipeline.zh.md)。
+将两个目录分别部署为云函数，把 `CLOUDBASE_ENV_ID` 和 `CLOUDBASE_API_KEY` 设为函数环境变量，把网关路由 `/` 和 `/api` 绑定到 `galnet-web`，并给 `galnet-pipeline` 添加定时触发器。随后执行一次 `pnpm sitemap` 生成 sitemap 数据文件。完整步骤见 [AGENTS.md](./AGENTS.md) 和 [docs/auto-update-pipeline.zh.md](./docs/auto-update-pipeline.zh.md)。
+
+流水线每天运行一次。Frontier 每三到四天才发布一次新闻，而 PostgreSQL 实例按**活跃时间窗**计费——只要五分钟内数据库被访问过就按固定额度计费，无论这一窗里只有一条查询还是五百条——所以每天一次足够，一天多次只是浪费额度。
 
 以上工作建议请 AI 助手完成。
 
