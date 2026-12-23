@@ -21,8 +21,8 @@
 
 import { findProtectedSpans } from "./protect.ts";
 import { failureHint, runGates, type GateOutcome } from "./gates.ts";
-import { cloudbaseAiBase } from "../config.ts";
-import { sql } from "../store.ts";
+import { cloudbaseAiBase } from "../../src/lib/config.ts";
+import { sql } from "../../src/lib/store.ts";
 
 /**
  * CloudBase AI's managed `cloudbase` group speaks the OpenAI chat-completions
@@ -31,16 +31,20 @@ import { sql } from "../store.ts";
  */
 const DEFAULT_MODEL = "hy4-flash";
 
-export interface GlossaryTerm {
-  term: string;
-  zh: string;
-  category: string;
-  aliases: string[];
+/** One possible meaning of an abbreviation, as the model must choose between them. */
+export interface AbbreviationCandidate {
+  abbreviation: string;
+  expansionEn: string;
+  expansionZh: string;
+  conceptId: string | null;
+  contextNote: string | null;
 }
 
 export interface Glossary {
-  terms: GlossaryTerm[];
+  /** Every ordinary English form -> Chinese. Abbreviation forms are excluded. */
   lookup: Record<string, string>;
+  /** Abbreviation -> its candidates, in display order. */
+  abbreviations: Record<string, AbbreviationCandidate[]>;
 }
 
 /**
@@ -48,7 +52,7 @@ export interface Glossary {
  * overwhelming majority of articles, so paying for them once is cheaper than
  * re-sending them with every request.
  */
-const CORE_TERMS = [
+export const CORE_TERMS = [
   "Thargoid",
   "Thargoids",
   "GalNet",
@@ -143,7 +147,7 @@ function sortedKeys(glossary: Glossary): string[] {
  * Sending all 283 entries every time costs context and, worse, invites the model
  * to force terms that are irrelevant: the median article matches 4 terms.
  */
-function glossaryFor(texts: string[], glossary: Glossary): Record<string, string> {
+export function glossaryFor(texts: string[], glossary: Glossary): Record<string, string> {
   const keys = sortedKeys(glossary);
   const matched = new Set<string>();
   for (const text of texts) {
@@ -169,7 +173,27 @@ function glossaryFor(texts: string[], glossary: Glossary): Record<string, string
   return out;
 }
 
-function coreTermLines(glossary: Glossary): string {
+/**
+ * Which abbreviations occur in the article.
+ *
+ * Only those are listed in the prompt, so a two-meaning abbreviation the article
+ * never uses costs nothing, and the model cannot "resolve" one that is not there.
+ */
+export function abbreviationsIn(texts: string[], glossary: Glossary): AbbreviationCandidate[] {
+  const out: AbbreviationCandidate[] = [];
+  for (const candidates of Object.values(glossary.abbreviations)) {
+    const abbr = candidates[0]?.abbreviation;
+    if (!abbr) continue;
+    const re = new RegExp(`\\b${abbr.replace(/[-]/g, "\\-")}\\b`);
+    // The source also writes the plural ("SRVs"); the pattern above
+    // misses it, so the prompt never offers the expansion.
+    const plural = new RegExp(`\\b${abbr}(?:s|es)?\\b`);
+    if (texts.some((m) => re.test(m) || plural.test(m))) out.push(...candidates);
+  }
+  return out;
+}
+
+export function coreTermLines(glossary: Glossary): string {
   const lines: string[] = [];
   for (const term of CORE_TERMS) {
     const zh = glossary.lookup[term];
@@ -186,7 +210,12 @@ CORE GLOSSARY (always use these renderings; they occur in almost every article)
 ${core}`;
 }
 
-function userPrompt(input: TranslateInput, spans: string[], terms: Record<string, string>): string {
+function userPrompt(
+  input: TranslateInput,
+  spans: string[],
+  terms: Record<string, string>,
+  abbreviations: AbbreviationCandidate[],
+): string {
   const termBlock = Object.keys(terms).length
     ? `\nGLOSSARY FOR THIS ARTICLE (authoritative; use these exact renderings)\n${Object.entries(
         terms,
@@ -195,9 +224,31 @@ function userPrompt(input: TranslateInput, spans: string[], terms: Record<string
         .join("\n")}\n`
     : "";
 
+  const groups = new Map<string, AbbreviationCandidate[]>();
+  for (const c of abbreviations) {
+    const list = groups.get(c.abbreviation) ?? [];
+    list.push(c);
+    groups.set(c.abbreviation, list);
+  }
+  const abbrBlock = groups.size
+    ? `\nABBREVIATIONS IN THIS ARTICLE (the source uses each of these; choose the one meaning that fits the context)\n${[
+        ...groups,
+      ]
+        .map(
+          ([abbr, cs]) =>
+            `- ${abbr}: ${cs
+              .map(
+                (c) =>
+                  `${c.expansionEn} = ${c.expansionZh}${c.contextNote ? ` [${c.contextNote}]` : ""}`,
+              )
+              .join(" | ")}`,
+        )
+        .join("\n")}\n`
+    : "";
+
   const keep = spans.length ? `\n<keep_verbatim>${spans.join(" | ")}</keep_verbatim>` : "";
 
-  return `${termBlock}
+  return `${termBlock}${abbrBlock}
 Translate the article below into Simplified Chinese.
 
 Return one JSON object, no prose:
@@ -355,11 +406,13 @@ export async function translateArticle(
 
   const spans = findProtectedSpans(input.content, glossary.lookup);
   const spanTexts = spans.map((s) => s.text);
-  const terms = glossaryFor([input.title + "\n" + input.content], glossary);
+  const texts = [input.title + "\n" + input.content];
+  const terms = glossaryFor(texts, glossary);
+  const abbreviations = abbreviationsIn(texts, glossary);
 
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt(glossary) },
-    { role: "user", content: userPrompt(input, spanTexts, terms) },
+    { role: "user", content: userPrompt(input, spanTexts, terms, abbreviations) },
   ];
 
   const usage: Usage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
@@ -419,36 +472,51 @@ export async function translateArticle(
 /**
  * Load the glossary in the shape the translator expects.
  *
- * The table stores one row per Chinese rendering with its English forms as a
- * JSON array, because one rendering can come from several source forms
- * (塔族 ← Thargoid, Thargoids). The translator wants the inverse: every English
- * form, canonical or alias, mapped to the Chinese.
+ * `glossary_translation_entries` is already in the forward direction — one row
+ * per English source form, mapped to its Chinese rendering — so no inversion is
+ * needed. Abbreviation forms are read separately and kept out of `lookup`:
+ * they are ambiguous by definition, and letting the ordinary glossary pick one
+ * meaning would defeat the per-article choice. They go to the prompt as
+ * candidates instead.
  */
 export async function loadGlossary(): Promise<Glossary> {
-  const results = await sql<{ zh: string; en: string; category: string }>(
-    `SELECT zh, en, category FROM glossary`,
+  const rows = await sql<{ source_en: string; target_zh: string }>(
+    `SELECT source_en, target_zh
+     FROM glossary_translation_entries
+     ORDER BY length(source_en) DESC, source_en`,
   );
 
-  const terms: GlossaryTerm[] = [];
-  const lookup: Record<string, string> = {};
+  const abbrRows = await sql<{
+    abbreviation: string;
+    expansion_en: string;
+    expansion_zh: string;
+    concept_id: string | null;
+    context_note: string | null;
+    sort_order: number;
+  }>(
+    `SELECT abbreviation, expansion_en, expansion_zh, concept_id, context_note, sort_order
+     FROM glossary_abbreviations
+     ORDER BY abbreviation, sort_order`,
+  );
 
-  for (const row of results ?? []) {
-    let forms: string[];
-    try {
-      forms = JSON.parse(row.en) as string[];
-    } catch {
-      continue;
-    }
-    if (!Array.isArray(forms) || forms.length === 0) continue;
-
-    terms.push({
-      term: forms[0]!,
-      zh: row.zh,
-      category: row.category,
-      aliases: forms.slice(1),
+  const abbreviations: Record<string, AbbreviationCandidate[]> = {};
+  for (const row of abbrRows ?? []) {
+    (abbreviations[row.abbreviation] ??= []).push({
+      abbreviation: row.abbreviation,
+      expansionEn: row.expansion_en,
+      expansionZh: row.expansion_zh,
+      conceptId: row.concept_id,
+      contextNote: row.context_note,
     });
-    for (const form of forms) lookup[form] = row.zh;
   }
 
-  return { terms, lookup };
+  const lookup: Record<string, string> = {};
+  for (const row of rows ?? []) {
+    if (!row.source_en || !row.target_zh) continue;
+    // Abbreviation forms are supplied as candidates, not as ordinary terms.
+    if (abbreviations[row.source_en]) continue;
+    lookup[row.source_en] = row.target_zh;
+  }
+
+  return { lookup, abbreviations };
 }

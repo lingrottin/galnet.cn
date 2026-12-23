@@ -1,4 +1,4 @@
-# Build output and generated state.
+# Build output and generated state
 .cloudflare/
 .astro/
 dist/
@@ -6,21 +6,24 @@ node_modules/
 cloudbase-dist/
 .wrangler/
 
-# Generated import data.
+# Generated import data
 import.sql
 cloudbase-import/
 
-# The local development database and the generated sitemap.
-# Both are copies of cloud state; `pnpm seed` and `pnpm sitemap:local` rebuild them.
+# The local development database and the generated sitemap
+# Both are copies of cloud state; `pnpm seed` and `pnpm sitemap:local` rebuild them
 data/
 sitemap-articles.txt
 
-# Secrets.
+translation-out/
+glossary/
+
+# Secrets
 .dev.vars
 .env
 .env.*
 !.env.example
 
-# Editor / OS.
+# Editor / OS
 .DS_Store
 *.swp

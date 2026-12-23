@@ -12,6 +12,13 @@
  * a whole class of bug where the local file drifts from the cloud one in a way
  * nobody notices until a page renders the wrong text.
  *
+ * The glossary is the one part that is not a straight copy. The cloud still
+ * holds the legacy single-row table until the four-table migration is applied,
+ * so the seed copies those rows into the legacy local table and then fills the
+ * four new tables from `glossary/concepts.json` — the same manifest the cloud
+ * apply script will use. Until the migration lands, the local and cloud
+ * glossaries are therefore read from different shapes on purpose.
+ *
  * The FTS tables are rebuilt from the copied rows, because their contents are
  * derived from the articles and the old encoding is not stored anywhere.
  *
@@ -19,9 +26,12 @@
  *   node --env-file=.env.cloudbase scripts/seed-local.ts
  *   node --env-file=.env.cloudbase scripts/seed-local.ts --out data/galnet.sqlite
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { buildGlossaryRows } from "../lib/glossary-populate.ts";
+import { loadGlossaryManifest, validateGlossaryManifest } from "../lib/glossary-manifest.ts";
 import { encodeBigram } from "../src/lib/search.ts";
+import { LOCAL_SCHEMA } from "../src/lib/sqlite.ts";
 
 const argOf = (name: string, fallback: string): string => {
   const i = process.argv.indexOf(name);
@@ -74,6 +84,7 @@ function articleQuery(last: { published: string; id: string } | null): string {
        ORDER BY published DESC, id DESC LIMIT 1000`;
 }
 
+/** The cloud glossary has no `description` column yet; descriptions live in the manifest. */
 const GLOSSARY_SQL = `SELECT zh, en, category, annotate FROM glossary ORDER BY zh`;
 
 interface ArticleRow {
@@ -121,6 +132,13 @@ async function exec(sql: string, parameters: unknown[] = []): Promise<unknown[]>
 async function main(): Promise<void> {
   const started = Date.now();
 
+  const manifest = loadGlossaryManifest();
+  const { errors } = validateGlossaryManifest(manifest);
+  if (errors.length) {
+    throw new Error(`glossary manifest is invalid:\n${errors.map((e) => `  ${e}`).join("\n")}`);
+  }
+  const glossary = buildGlossaryRows(manifest);
+
   console.log(`reading from ${envId} …`);
 
   // The local file is written with node:sqlite, which is built into Node 26.
@@ -128,48 +146,12 @@ async function main(): Promise<void> {
   mkdirSync(path.dirname(outPath), { recursive: true });
 
   // Remove a stale file so a schema change cannot leave an old table behind.
-  const { rmSync } = await import("node:fs");
   for (const suffix of ["", "-wal", "-shm"]) {
     rmSync(`${outPath}${suffix}`, { force: true });
   }
 
   const db = new DatabaseSync(outPath);
-  db.exec(`
-    CREATE TABLE articles (
-      id                TEXT PRIMARY KEY,
-      url               TEXT NOT NULL UNIQUE,
-      published         TEXT NOT NULL,
-      title_en          TEXT NOT NULL,
-      title_zh          TEXT,
-      content_zh        TEXT,
-      content_en        TEXT,
-      content_en_chars  INTEGER NOT NULL DEFAULT 0,
-      image_key         TEXT,
-      status            TEXT NOT NULL DEFAULT 'pending',
-      attempts          INTEGER NOT NULL DEFAULT 0,
-      last_error        TEXT,
-      model             TEXT,
-      translated_at     TEXT,
-      created_at        TEXT NOT NULL,
-      updated_at        TEXT NOT NULL
-    );
-    CREATE INDEX idx_articles_published ON articles(status, published DESC);
-    CREATE INDEX idx_articles_pending   ON articles(status, published)
-      WHERE status IN ('pending','draft');
-    CREATE TABLE glossary (
-      zh        TEXT PRIMARY KEY,
-      en        TEXT NOT NULL,
-      category  TEXT NOT NULL,
-      annotate  INTEGER NOT NULL DEFAULT 1
-    );
-    CREATE INDEX idx_glossary_annotate ON glossary(annotate) WHERE annotate = 1;
-    CREATE VIRTUAL TABLE articles_fts USING fts5(
-      id UNINDEXED, title_seg, body_seg, tokenize='unicode61'
-    );
-    CREATE VIRTUAL TABLE en_fts USING fts5(
-      id UNINDEXED, title_en, body_en, tokenize='unicode61'
-    );
-  `);
+  db.exec(LOCAL_SCHEMA);
 
   const insertArticle = db.prepare(
     `INSERT INTO articles (${ARTICLE_COLUMNS.join(", ")})
@@ -232,19 +214,82 @@ async function main(): Promise<void> {
       last = { published: tail.published, id: tail.id };
     }
 
-    const glossary = (await exec(GLOSSARY_SQL)) as GlossaryRow[];
-    const insertGlossary = db.prepare(
-      `INSERT INTO glossary (zh, en, category, annotate) VALUES (:zh, :en, :category, :annotate)`,
+    // The legacy table is kept so `pnpm glossary:build` can regenerate the
+    // manifest from a fresh copy of the cloud rows. The application never
+    // reads it.
+    const legacy = (await exec(GLOSSARY_SQL)) as GlossaryRow[];
+    const insertLegacy = db.prepare(
+      `INSERT INTO glossary (zh, en, category, annotate)
+       VALUES (:zh, :en, :category, :annotate)`,
     );
-    for (const g of glossary) {
-      insertGlossary.run({
+    for (const g of legacy) {
+      insertLegacy.run({
         zh: g.zh,
         en: g.en,
         category: g.category,
         annotate: Number(g.annotate),
       });
     }
-    glossaryCount = glossary.length;
+    glossaryCount = legacy.length;
+
+    const insertConcept = db.prepare(
+      `INSERT INTO glossary_concepts (id, category, description_zh, fandom_url)
+       VALUES (:id, :category, :description_zh, :fandom_url)`,
+    );
+    for (const c of glossary.concepts) {
+      insertConcept.run({
+        id: c.id,
+        category: c.category,
+        description_zh: c.description_zh,
+        fandom_url: c.fandom_url,
+      });
+    }
+
+    const insertReader = db.prepare(
+      `INSERT INTO glossary_reader_entries
+         (concept_id, zh_form, en_display, sort_order, mark_in_article)
+       VALUES (:concept_id, :zh_form, :en_display, :sort_order, :mark_in_article)`,
+    );
+    for (const r of glossary.readerEntries) {
+      insertReader.run({
+        concept_id: r.concept_id,
+        zh_form: r.zh_form,
+        en_display: r.en_display,
+        sort_order: r.sort_order,
+        mark_in_article: r.mark_in_article,
+      });
+    }
+
+    const insertTranslation = db.prepare(
+      `INSERT INTO glossary_translation_entries
+         (concept_id, source_en, target_zh, matching_rule, context_note)
+       VALUES (:concept_id, :source_en, :target_zh, :matching_rule, :context_note)`,
+    );
+    for (const t of glossary.translationEntries) {
+      insertTranslation.run({
+        concept_id: t.concept_id,
+        source_en: t.source_en,
+        target_zh: t.target_zh,
+        matching_rule: t.matching_rule,
+        context_note: t.context_note,
+      });
+    }
+
+    const insertAbbreviation = db.prepare(
+      `INSERT INTO glossary_abbreviations
+         (abbreviation, expansion_en, expansion_zh, concept_id, context_note, sort_order)
+       VALUES (:abbreviation, :expansion_en, :expansion_zh, :concept_id, :context_note, :sort_order)`,
+    );
+    for (const a of glossary.abbreviations) {
+      insertAbbreviation.run({
+        abbreviation: a.abbreviation,
+        expansion_en: a.expansion_en,
+        expansion_zh: a.expansion_zh,
+        concept_id: a.concept_id,
+        context_note: a.context_note,
+        sort_order: a.sort_order,
+      });
+    }
 
     db.exec("COMMIT");
   } catch (err) {
@@ -258,7 +303,8 @@ async function main(): Promise<void> {
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   process.stdout.write("\r");
   console.log(
-    `wrote ${outPath}: ${count} article(s), ${glossaryCount} glossary entr(ies) in ${seconds}s`,
+    `wrote ${outPath}: ${count} article(s), ${glossaryCount} legacy glossary row(s), ` +
+      `${glossary.concepts.length} concept(s) in ${seconds}s`,
   );
 }
 

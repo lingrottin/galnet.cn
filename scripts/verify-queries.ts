@@ -84,7 +84,13 @@ await t("listMonths", () =>
 );
 
 await t("glossary", () =>
-  sql<Row>(`SELECT zh, en, category FROM glossary WHERE annotate = 1 ORDER BY zh`),
+  sql<Row>(
+    `SELECT r.zh_form AS zh, r.en_display AS en, c.category, c.description_zh AS description
+     FROM glossary_reader_entries r
+     JOIN glossary_concepts c ON c.id = r.concept_id
+     WHERE r.mark_in_article = 1
+     ORDER BY r.sort_order, r.zh_form`,
+  ),
 );
 
 await t("count", () => sql<Row>(`SELECT count(*) AS "n" FROM articles WHERE status = 'published'`));

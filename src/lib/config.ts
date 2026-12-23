@@ -67,8 +67,21 @@ export function storageUploadHeaders(
   return { "Content-Type": contentType, "Cache-Control": cacheControl };
 }
 
+/**
+ * The backup site, which serves the same content-addressed banners.
+ *
+ * `pnpm dev` reads the local SQLite and loads no env file, so there is no
+ * environment id to build the storage URL from. The backup domain is a frozen
+ * snapshot of this archive and its `/img/<key>` route serves the same keys, so
+ * redirecting there keeps local pages complete without giving the dev process
+ * cloud credentials. An article published after cutover has no image there —
+ * a dev-only cosmetic gap, since production always has `CLOUDBASE_ENV_ID`.
+ */
+const DEV_IMAGE_BASE = "https://galnet.enita.cn";
+
 export function imagePublicUrl(key: string): string {
-  const envId = required("CLOUDBASE_ENV_ID");
+  const envId = process.env.CLOUDBASE_ENV_ID;
+  if (!envId) return `${DEV_IMAGE_BASE}/img/${key}`;
   return `https://${envId}.storage.tcloudbase.com/${IMAGE_BUCKET}/${key}`;
 }
 

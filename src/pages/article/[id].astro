@@ -1,9 +1,13 @@
 ---
 import Layout from "../../layouts/Base.astro";
-import { getArticle, getNeighbours, loadGlossary } from "../../lib/articles.ts";
+import {
+    getArticle,
+    getNeighbours,
+    loadGlossary,
+} from "../../lib/articles.ts";
 import { buildIndex, findTerms, distinctTerms } from "../../lib/glossary.ts";
 import { annotate } from "../../lib/annotate.ts";
-import { Info } from "@lucide/astro";
+import { Info, ExternalLink } from "@lucide/astro";
 
 export const prerender = false;
 
@@ -26,24 +30,23 @@ const [{ prev, next }, glossaryRows] = await Promise.all([
 ]);
 
 // The glossary is small and fully indexed; it is cheaper to load it and match
-// in memory than to ask the database to scan the article for each term. 214
+// in memory than to ask the database to scan the article for each term. 210
 // entries against a 400-character body is one pass, and it keeps the
 // longest-match logic in one place instead of spread across a query.
-const index = buildIndex(
-    glossaryRows.map((r) => {
-        const forms = JSON.parse(r.en) as string[];
-        return { term: forms[0] ?? r.zh, zh: r.zh, category: r.category, aliases: forms.slice(1) };
-    }),
-);
+const index = buildIndex(glossaryRows);
 
 // Match across the whole body at once: a term appearing in two paragraphs must
 // not be counted twice in the footnote.
 const matches = findTerms(article.contentZh, index);
-const used = distinctTerms(matches);
 
-// Offsets in `matches` index the unsplit body, so annotate first and split the
-// result on the same separator. Splitting first would shift every offset.
-const annotated = annotate(article.contentZh, matches);
+// One sorted, non-overlapping list: annotate skips a match that starts before
+// the previous one ended, so the merge has to happen here rather than inside it.
+const allMatches = [...matches].sort((a, b) => a.start - b.start);
+const used = distinctTerms(allMatches);
+
+// Offsets in `allMatches` index the unsplit body, so annotate first and split
+// the result on the same separator. Splitting first would shift every offset.
+const annotated = annotate(article.contentZh, allMatches);
 const htmlParagraphs = annotated.split(/\n\s*\n/).filter((p) => p.trim());
 
 const enParagraphs = (article.contentEn ?? "").split(/\n\s*\n/).filter((p) => p.trim());
@@ -160,27 +163,38 @@ const metaDescription = (() => {
         </div>
 
         {used.length > 0 && (
-            <section class="mt-12 border-t border-line pt-5">
-                <h2 class="mb-3 text-[0.8rem] uppercase tracking-[0.08em] text-dim">文中术语</h2>
-                <dl class="m-0 grid gap-[0.3rem]">
+            <section class="mt-8 border-t border-line">
+                <h2 class="mt-8 mb-6 text-sm uppercase tracking-[0.08em] text-dim">文中术语</h2>
+                <dl class="m-0 grid gap-4">
                     {used.map((t) => (
-                        <div class="flex items-baseline gap-3 text-[0.875rem]">
-                            <dt class="min-w-[6rem] text-ink">{t.zh}</dt>
-                            <dd class="m-0 text-dim">
-                                {t.en.join(" / ")}
-                                {t.count > 1 && (
-                                    <span class="ml-[0.4rem] tabular-nums opacity-60">
-                                        ×{t.count}
-                                    </span>
+                        <div class="text-sm">
+                            <span>
+                                <dt class="inline text-dim">
+                                    <span class="text-ink min-w-24 mr-2">{t.zh}</span>／
+                                    <span class="ml-2">{t.en}</span>
+                                </dt>
+                            </span>
+                            <div class="text-dim mt-2">
+                                {t.description && <dd class="inline">{t.description}</dd>}
+                                {t.fandomUrl && (
+                                    <a
+                                        class="flex-1 text-right text-dim/50 hover:text-ink"
+                                        href={t.fandomUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >
+                                        Wiki
+                                        <ExternalLink class="inline size-3 ml-1" />
+                                    </a>
                                 )}
-                            </dd>
+                            </div>
                         </div>
                     ))}
                 </dl>
             </section>
         )}
 
-        <footer class="mt-12 flex justify-between gap-4 border-t border-line pt-5 text-[0.9rem]">
+        <footer class="mt-8 flex justify-between gap-4 border-t border-line pt-5 text-[0.9rem]">
             {prev ? (
                 <div class="flex flex-col items-start">
                     <span class="text-sm text-dim">上一篇</span>

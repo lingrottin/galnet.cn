@@ -3,7 +3,7 @@
 **GalNet 中文档案（GalNet.cn）** 是对 Elite Dangerous 游戏中 GalNet 银河新闻的完整存档与翻译。
 
 从 3301 年 1 月 6 日 Frontier 官网上可考的第一条 GalNet
-新闻《[联邦高层秘而不宣的愤怒致“洋葱头”销量创历史新高](/article/secret-federal-anger-now-onionhead-sales-at-all-time-high)》起，GalNet
+新闻《[秘密联邦怒火：洋葱头销量现创历史新高](/article/secret-federal-anger-now-onionhead-sales-at-all-time-high)》起，GalNet
 中文档案完整收录了全部 3490 篇 GalNet 新闻及它们的中文翻译，并随新闻的更新持续跟进。
 
 ## 目的

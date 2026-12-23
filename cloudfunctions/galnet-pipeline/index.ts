@@ -6,7 +6,7 @@
  * error would mark the invocation failed and nothing retries it, so errors are
  * logged and summarized instead.
  */
-import { runPipeline, summarize } from "../../src/lib/pipeline/index.ts";
+import { runPipeline, summarize } from "../../lib/pipeline/index.ts";
 
 export async function main(event: unknown): Promise<unknown> {
   try {

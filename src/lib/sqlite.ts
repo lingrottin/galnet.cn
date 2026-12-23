@@ -150,7 +150,7 @@ export class SqliteDb implements Db {
  */
 export function openLocalDb(path: string): SqliteDb {
   const db = new SqliteDb({ path });
-  db.exec(SCHEMA);
+  db.exec(LOCAL_SCHEMA);
   return db;
 }
 
@@ -161,7 +161,7 @@ export function openLocalDb(path: string): SqliteDb {
  * disposable development artifact, not a deployed database. Its only job is to
  * hold a copy of the archive so that development never reads the cloud one.
  */
-const SCHEMA = `
+export const LOCAL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS articles (
   id                TEXT PRIMARY KEY,
   url               TEXT NOT NULL UNIQUE,
@@ -185,14 +185,56 @@ CREATE INDEX IF NOT EXISTS idx_articles_published ON articles(status, published 
 CREATE INDEX IF NOT EXISTS idx_articles_pending   ON articles(status, published)
   WHERE status IN ('pending','draft');
 
+-- The legacy glossary, kept only so the seed script can copy the cloud table
+-- before the cloud migration lands. The application reads the four tables below.
 CREATE TABLE IF NOT EXISTS glossary (
-  zh        TEXT PRIMARY KEY,
-  en        TEXT NOT NULL,
-  category  TEXT NOT NULL,
-  annotate  INTEGER NOT NULL DEFAULT 1
+  zh       TEXT PRIMARY KEY,
+  en       TEXT NOT NULL,
+  category TEXT NOT NULL,
+  annotate INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_glossary_annotate ON glossary(annotate) WHERE annotate = 1;
+
+-- The four-table glossary. See cloudbase/migrations/20261222110000_glossary_four_tables.sql.
+CREATE TABLE IF NOT EXISTS glossary_concepts (
+  id             TEXT PRIMARY KEY,
+  category       TEXT NOT NULL,
+  description_zh TEXT,
+  fandom_url     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS glossary_reader_entries (
+  concept_id      TEXT NOT NULL REFERENCES glossary_concepts(id) ON DELETE CASCADE,
+  zh_form         TEXT NOT NULL,
+  en_display      TEXT NOT NULL,
+  sort_order      INTEGER NOT NULL DEFAULT 0,
+  mark_in_article INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (concept_id, zh_form)
+);
+CREATE INDEX IF NOT EXISTS idx_glossary_reader_zh ON glossary_reader_entries(zh_form);
+
+CREATE TABLE IF NOT EXISTS glossary_translation_entries (
+  concept_id    TEXT NOT NULL REFERENCES glossary_concepts(id) ON DELETE CASCADE,
+  source_en     TEXT NOT NULL,
+  target_zh     TEXT NOT NULL,
+  matching_rule TEXT NOT NULL DEFAULT 'exact',
+  context_note  TEXT,
+  PRIMARY KEY (concept_id, source_en)
+);
+CREATE INDEX IF NOT EXISTS idx_glossary_translation_source
+  ON glossary_translation_entries(source_en);
+
+CREATE TABLE IF NOT EXISTS glossary_abbreviations (
+  abbreviation TEXT NOT NULL,
+  expansion_en TEXT NOT NULL,
+  expansion_zh TEXT NOT NULL,
+  concept_id   TEXT REFERENCES glossary_concepts(id) ON DELETE SET NULL,
+  context_note TEXT,
+  sort_order   INTEGER NOT NULL DEFAULT 100,
+  PRIMARY KEY (abbreviation, expansion_en)
+);
+CREATE INDEX IF NOT EXISTS idx_glossary_abbreviation ON glossary_abbreviations(abbreviation);
 
 -- The Chinese index, bigram-encoded. See the note in segment.ts: FTS5's own
 -- tokenizers cannot index Chinese without a dictionary, and this archive is

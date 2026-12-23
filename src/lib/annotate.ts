@@ -40,8 +40,8 @@ export function annotate(text: string, matches: Match[], from = 0, to = text.len
     if (m.start < cursor) continue;
 
     out += esc(text.slice(cursor, m.start));
-    const en = m.en.map(esc).join(" / ");
-    out += `<span class="term" tabindex="0" data-en="${en}" data-zh="${esc(m.zh)}">${esc(
+    const tooltip = esc(m.tooltip ?? m.en);
+    out += `<span class="term" tabindex="0" data-en="${tooltip}" data-zh="${esc(m.zh)}">${esc(
       text.slice(m.start, m.end),
     )}</span>`;
     cursor = m.end;

@@ -15,7 +15,11 @@
  * than the newest stored article and articles in between would be skipped
  * silently — so that gap is detected and reported rather than papered over.
  */
-import { cloudbaseConfig, defaultTranslateModel, storageUploadHeaders } from "../config.ts";
+import {
+  cloudbaseConfig,
+  defaultTranslateModel,
+  storageUploadHeaders,
+} from "../../src/lib/config.ts";
 import { fetchArticle } from "./crawl.ts";
 import {
   claimNext,
@@ -30,8 +34,8 @@ import {
   slugOf,
 } from "./db.ts";
 import { fetchFeed, type FeedItem } from "./feed.ts";
-import { buildSitemapEntries, publishSitemap } from "../sitemap.ts";
-import { invalidateCaches } from "../store.ts";
+import { buildSitemapEntries, publishSitemap } from "../../src/lib/sitemap.ts";
+import { invalidateCaches } from "../../src/lib/store.ts";
 import { loadGlossary, translateArticle, type Usage } from "./translate.ts";
 
 const USER_AGENT =

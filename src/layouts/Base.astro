@@ -5,6 +5,7 @@
  */
 import "@fontsource-variable/urbanist";
 import Clock from "../components/Clock.astro";
+import { siteConfig } from "../lib/site.ts";
 import "../styles/app.css";
 import { Archive, Search, Info } from "@lucide/astro";
 
@@ -150,6 +151,20 @@ const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), Astro.url.
                 </a>
             </p>
             <Clock />
+            {siteConfig.icpLicense && (
+                <p class="mt-4 text-sm">
+                    {/* The number is a link because a filing is meant to be
+                        checkable, and the MIIT's query site is where it is
+                        checked. */}
+                    <a
+                        href={siteConfig.icpLicenseUrl}
+                        rel="noopener"
+                        class="underline"
+                    >
+                        {siteConfig.icpLicense}
+                    </a>
+                </p>
+            )}
         </footer>
     </body>
 </html>

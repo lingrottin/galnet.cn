@@ -6,10 +6,7 @@ Full archive and Chinese translation for GalNet (in-game Galactic news from Elit
 
 ## Use it Online
 
-`galnet.cn` is temporarily closed during the domain's ICP filing process. You can still use the
-backup site:
-
-<https://galnet.enita.cn>
+<https://galnet.cn>
 
 ## Develop it Locally
 

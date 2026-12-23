@@ -112,12 +112,24 @@ export interface GlossaryEntry {
   zh: string;
   en: string;
   category: string;
+  /** A short introduction, or null when the term has not been described yet. */
+  description: string | null;
+  /** The concept's Fandom page, or null when it has none. */
+  fandomUrl: string | null;
 }
 
 export async function loadGlossary(): Promise<GlossaryEntry[]> {
   return cachedSql<GlossaryEntry>(
     "glossary-annotate",
-    `SELECT zh, en, category FROM glossary WHERE annotate = 1 ORDER BY zh`,
+    `SELECT r.zh_form AS zh,
+            r.en_display AS en,
+            c.category,
+            c.description_zh AS description,
+            c.fandom_url AS "fandomUrl"
+     FROM glossary_reader_entries r
+     JOIN glossary_concepts c ON c.id = r.concept_id
+     WHERE r.mark_in_article = 1
+     ORDER BY r.sort_order, r.zh_form`,
   );
 }
 

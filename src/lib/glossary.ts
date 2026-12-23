@@ -16,11 +16,14 @@
  */
 
 export interface GlossaryTerm {
-  term: string;
   zh: string;
+  /** The English display name shown in the footnote. */
+  en: string;
   category: string;
-  aliases?: string[];
-  articles?: number;
+  /** A short introduction, or null when the term has not been described yet. */
+  description?: string | null;
+  /** The concept's Fandom page, or null when it has none. */
+  fandomUrl?: string | null;
 }
 
 export interface Match {
@@ -28,66 +31,59 @@ export interface Match {
   start: number;
   end: number;
   zh: string;
-  /** Every English form that renders as this Chinese, canonical first. */
-  en: string[];
+  /** The English display name; one string, because one Chinese form is one concept. */
+  en: string;
   category: string;
+  description: string | null;
+  /** The concept's Fandom page, or null when it has none. */
+  fandomUrl: string | null;
+  /**
+   * What the tooltip shows, when it is not the English display name. An
+   * abbreviation is marked with its Chinese expansion, because the reader sees
+   * the abbreviation and needs the meaning, not the English full name.
+   */
+  tooltip?: string;
 }
 
 export interface GlossaryIndex {
   /** Longest first, so the mask always claims the widest term. */
-  entries: { zh: string; en: string[]; category: string }[];
+  entries: {
+    zh: string;
+    en: string;
+    category: string;
+    description: string | null;
+    fandomUrl: string | null;
+  }[];
   /** Latin-identical entries: no underline, since the reader can already read them. */
   opaque: Set<string>;
 }
 
 /**
- * Categories worth underlining.
- *
- * This is a reader-facing judgement, not a completeness one. The glossary
- * holds 25 jargon entries like starport → 星港 and credit → 信用点 — ordinary
- * nouns that any player already knows, and underlining them would put a dotted
- * line under half the body text. What actually needs explaining is the proper
- * nouns: who the Thargoids are, what Aegis is, which Pleiades.
- *
- * Titles (Commander, Senator) are excluded too. They read as ordinary words in
- * a sentence — 「参议员帕特雷乌斯」 — and marking every one is noise rather than
- * help.
- */
-const ANNOTATED = new Set([
-  "species",
-  "organisation",
-  "faction",
-  "place",
-  "ship",
-  "technology",
-  "person",
-]);
-
-/**
  * Build the reverse index.
  *
- * A Chinese rendering can map to several English forms (塔族 ← Thargoid,
- * Thargoids); they are merged rather than picked, because which one the source
- * used is unknowable from the translated text alone, and showing both is
- * honest rather than lossy.
+ * Which terms are marked at all is decided by `mark_in_article` on the reader
+ * entry, not by a category whitelist here: the manifest says which proper nouns
+ * need explaining, and ordinary nouns like 星港 or 信用点 are left alone. One
+ * Chinese form is one concept, so there is nothing to merge.
  */
 export function buildIndex(terms: GlossaryTerm[]): GlossaryIndex {
-  const byZh = new Map<string, { en: Set<string>; category: string }>();
+  const byZh = new Map<
+    string,
+    { en: string; category: string; description: string | null; fandomUrl: string | null }
+  >();
 
   for (const t of terms) {
-    if (!t.zh) continue;
-    const forms = [t.term, ...(t.aliases ?? [])].filter(Boolean);
-    const existing = byZh.get(t.zh);
-    if (existing) {
-      for (const f of forms) existing.en.add(f);
-    } else {
-      byZh.set(t.zh, { en: new Set(forms), category: t.category });
-    }
+    if (!t.zh || byZh.has(t.zh)) continue;
+    byZh.set(t.zh, {
+      en: t.en,
+      category: t.category,
+      description: t.description ?? null,
+      fandomUrl: t.fandomUrl ?? null,
+    });
   }
 
   const entries = [...byZh]
-    .map(([zh, v]) => ({ zh, en: [...v.en], category: v.category }))
-    .filter((e) => ANNOTATED.has(e.category))
+    .map(([zh, v]) => ({ zh, ...v }))
     .sort((a, b) => b.zh.length - a.zh.length);
 
   // An entry whose Chinese is already Latin (GalNet) gains nothing from an
@@ -132,7 +128,15 @@ export function findTerms(text: string, index: GlossaryIndex): Match[] {
       if (!free) continue;
 
       for (let i = at; i < end; i++) claimed[i] = 1;
-      out.push({ start: at, end, zh: entry.zh, en: entry.en, category: entry.category });
+      out.push({
+        start: at,
+        end,
+        zh: entry.zh,
+        en: entry.en,
+        category: entry.category,
+        description: entry.description,
+        fandomUrl: entry.fandomUrl,
+      });
     }
   }
 
@@ -140,14 +144,41 @@ export function findTerms(text: string, index: GlossaryIndex): Match[] {
 }
 
 /** Distinct terms present in the text, most frequent first — for the footnote. */
-export function distinctTerms(
-  matches: Match[],
-): { zh: string; en: string[]; category: string; count: number }[] {
-  const byZh = new Map<string, { zh: string; en: string[]; category: string; count: number }>();
+export function distinctTerms(matches: Match[]): {
+  zh: string;
+  en: string;
+  category: string;
+  count: number;
+  description: string | null;
+  fandomUrl: string | null;
+}[] {
+  const byZh = new Map<
+    string,
+    {
+      zh: string;
+      en: string;
+      category: string;
+      count: number;
+      description: string | null;
+      fandomUrl: string | null;
+    }
+  >();
   for (const m of matches) {
     const hit = byZh.get(m.zh);
-    if (hit) hit.count++;
-    else byZh.set(m.zh, { zh: m.zh, en: m.en, category: m.category, count: 1 });
+    if (hit) {
+      hit.count++;
+      if (!hit.description && m.description) hit.description = m.description;
+      if (!hit.fandomUrl && m.fandomUrl) hit.fandomUrl = m.fandomUrl;
+    } else {
+      byZh.set(m.zh, {
+        zh: m.zh,
+        en: m.en,
+        category: m.category,
+        count: 1,
+        description: m.description,
+        fandomUrl: m.fandomUrl,
+      });
+    }
   }
   return [...byZh.values()].sort((a, b) => b.count - a.count || a.zh.localeCompare(b.zh));
 }
