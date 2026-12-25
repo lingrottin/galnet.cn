@@ -151,18 +151,28 @@ const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), Astro.url.
                 </a>
             </p>
             <Clock />
-            {siteConfig.icpLicense && (
-                <p class="mt-4 text-sm">
-                    {/* The number is a link because a filing is meant to be
-                        checkable, and the MIIT's query site is where it is
-                        checked. */}
-                    <a
-                        href={siteConfig.icpLicenseUrl}
-                        rel="noopener"
-                        class="underline"
-                    >
-                        {siteConfig.icpLicense}
-                    </a>
+            {(siteConfig.icpLicense || siteConfig.policeLicense) && (
+                <p class="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-sm">
+                    {siteConfig.icpLicense && (
+                        <a href={siteConfig.icpLicenseUrl} rel="noopener" class="underline">
+                            {siteConfig.icpLicense}
+                        </a>
+                    )}
+                    {siteConfig.policeLicense && (
+                        <a
+                            href={siteConfig.policeLicenseUrl}
+                            rel="noopener"
+                            class="inline-flex items-center underline"
+                        >
+                            <img
+                                src={siteConfig.policeBadgeSrc}
+                                alt="公安联网备案图标"
+                                class="size-4 shrink-0 mr-1 inline"
+                                loading="lazy"
+                            />
+                            <span>{siteConfig.policeLicense}</span>
+                        </a>
+                    )}
                 </p>
             )}
         </footer>

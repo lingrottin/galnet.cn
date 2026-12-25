@@ -40,11 +40,18 @@ cp .env.example .env.cloudbase
 commit it, print it, or expose it to browser code. `TRANSLATE_MODEL` defaults to `hy4-flash`;
 `CLOUDBASE_AI_URL` optionally overrides the chat-completions endpoint. Never commit `.env*`.
 
-The site's public identity lives in `src/lib/site.ts`. `icpLicense` is the filing number the footer
-shows below the clock, rendered as a link to `icpLicenseUrl` (the MIIT filing query site, since a
-filing is meant to be checkable). Both are committed configuration, not secrets and not template
-literals: an empty `icpLicense` omits the line, and the built pages bake the values in, so changing
-them needs a rebuild.
+The site's public identity lives in `src/lib/site.ts`. `icpLicense` is the MIIT filing number the
+footer shows below the clock, rendered as a link to `icpLicenseUrl` (the MIIT query site, since a
+filing is meant to be checkable). `policeLicense` is the separate public-security filing number,
+shown with the police badge in front of it and linked to `policeLicenseUrl` (the MPS query site).
+All of them are committed configuration, not secrets and not template literals: an empty number
+omits its line, and the built pages bake the values in, so changing them needs a rebuild and a
+redeploy.
+
+`policeBadgeSrc` points at the badge image, which the MPS issues as a small PNG when the
+public-security filing is approved — it is not drawn in this repository. Put the issued PNG in
+`public/` and keep the path in sync. Do not substitute a look-alike: the police emblem is
+regulated.
 
 ## The two backends
 

@@ -23,6 +23,31 @@ export interface SiteConfig {
    * check one.
    */
   icpLicenseUrl: string;
+
+  /**
+   * The public-security filing number, e.g. `京公网安备110XXXX号`.
+   *
+   * Filing with the MIIT is not the only obligation: the site also files with
+   * the Ministry of Public Security, and that number is shown with the police
+   * badge in front of it. Empty omits the line.
+   */
+  policeLicense: string;
+
+  /**
+   * Where the public-security number points: the MPS filing query page, which
+   * is what the badge's link is for.
+   */
+  policeLicenseUrl: string;
+
+  /**
+   * The badge image shown in front of `policeLicense`.
+   *
+   * The MPS issues this badge — a small PNG — when the public-security filing
+   * is approved. It is not drawn here: put the issued PNG in `public/` and
+   * point this at it. Do not substitute a look-alike; the police emblem is
+   * regulated.
+   */
+  policeBadgeSrc: string;
 }
 
 /** The MIIT filing query site: https://beian.miit.gov.cn */
@@ -31,4 +56,7 @@ const ICP_QUERY_SITE = "https://beian.miit.gov.cn";
 export const siteConfig: SiteConfig = {
   icpLicense: "黔ICP备2026025607号-1",
   icpLicenseUrl: ICP_QUERY_SITE,
+  policeLicense: "贵公网安备52020302000095号",
+  policeLicenseUrl: "https://beian.mps.gov.cn/#/query/webSearch?code=52020302000095",
+  policeBadgeSrc: "/police-badge.png",
 };
